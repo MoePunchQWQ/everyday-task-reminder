@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>每日任务提醒</title>
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<header>
+  <h1>每日任务提醒</h1>
+  <nav id="nav">
+    <a href="#/reminder" data-v="reminder">提醒</a>
+    <a href="#/tasks" data-v="tasks">任务管理</a>
+    <a href="#/ai" data-v="ai">AI 识别</a>
+    <a href="#/settings" data-v="settings">设置</a>
+    <a href="#/log" data-v="log">任务日志</a>
+  </nav>
+</header>
+<main id="view"></main>
+
+<!-- 使用说明演示：引导层 -->
+<div id="gSpot"></div>
+<div id="gTip">
+  <div class="step" id="gStep"></div>
+  <h3 id="gTitle"></h3>
+  <p id="gText"></p>
+  <div class="guide" id="gGuide"></div>
+</div>
+<div id="gBanner">使用说明演示进行中 · 按 Esc 可随时退出</div>
+<div id="gBar">
+  <button id="gPrev">上一步</button>
+  <div id="gDots"></div>
+  <span id="gCnt"></span>
+  <button id="gNext" class="primary">下一步</button>
+  <button id="gSkip">退出</button>
+</div>
+
+<!-- 前端按职责拆分：core 基础/API → 各页面模块 → 演示引擎 → 路由入口 -->
+<script src="/static/js/core.js"></script>
+<script src="/static/js/tasks.js"></script>
+<script src="/static/js/settings.js"></script>
+<script src="/static/js/ai.js"></script>
+<script src="/static/js/log.js"></script>
+<script src="/static/js/guide.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>

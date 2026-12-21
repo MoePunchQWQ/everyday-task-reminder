@@ -1,8 +1,9 @@
 ﻿param([switch]$Check)
 
 $ErrorActionPreference = 'Stop'
-$Root  = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Main  = Join-Path $Root 'desktop-reminder.ps1'
+. (Join-Path $PSScriptRoot 'common.ps1')
+$Root  = $script:AppRoot
+$Main  = Join-Path $PSScriptRoot 'desktop-reminder.ps1'
 $Launcher = Join-Path $Root 'start-morning.vbs'
 $Ws    = New-Object -ComObject WScript.Shell
 $LnkPath = Join-Path $Ws.SpecialFolders('Desktop') '早间提醒.lnk'

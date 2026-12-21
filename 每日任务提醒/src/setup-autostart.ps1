@@ -1,8 +1,9 @@
 ﻿param([switch]$Uninstall, [switch]$Check)
 
 $ErrorActionPreference = 'Stop'
-$Root    = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Script  = Join-Path $Root 'desktop-reminder.ps1'
+. (Join-Path $PSScriptRoot 'common.ps1')
+$Root    = $script:AppRoot
+$Script  = Join-Path $PSScriptRoot 'desktop-reminder.ps1'
 $Launcher= Join-Path $Root 'start-reminder.vbs'
 $Startup = [Environment]::GetFolderPath('Startup')
 $LnkPath = Join-Path $Startup 'DesktopReminder.lnk'
@@ -28,7 +29,7 @@ if ($Check) {
   $procs = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match '(?i)-File\s+"?[^"]*desktop-reminder\.ps1"?' })
   Write-Host "常驻进程数：$($procs.Count)"
   foreach ($p in $procs) { Write-Host "  PID $($p.ProcessId)" }
-  Write-Host "去重状态：$([IO.File]::ReadAllText((Join-Path $Root 'reminder-state.json'), [Text.Encoding]::UTF8))"
+  Write-Host "去重状态：$(Read-TextFileSafe (Get-DataFile 'reminder-state.json') '（暂无）')"
   exit
 }
 

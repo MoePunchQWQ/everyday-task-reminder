@@ -8,16 +8,17 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$Root        = Split-Path -Parent $MyInvocation.MyCommand.Path
-$TasksFile   = Join-Path $Root 'tasks.json'
-$SettingsFile= Join-Path $Root 'settings.json'
-$StateFile   = Join-Path $Root 'reminder-state.json'
-$StopFlag    = Join-Path $Root 'stop.flag'
+. (Join-Path $PSScriptRoot 'common.ps1')
+$Root        = $script:AppRoot
+$TasksFile   = Get-DataFile 'tasks.json'
+$SettingsFile= Get-DataFile 'settings.json'
+$StateFile   = Get-DataFile 'reminder-state.json'
+$StopFlag    = Get-DataFile 'stop.flag'
 $PollSeconds = 15
 $AutoCloseMs = 30000
 $HtmlPort = 8765
 
-$RecurringLib = Join-Path $Root 'recurring-lib.ps1'
+$RecurringLib = Join-Path $PSScriptRoot 'recurring-lib.ps1'
 if (Test-Path $RecurringLib) { . $RecurringLib }
 
 # 通用隐藏启动器：用 .NET ProcessStartInfo 直接拉起 PowerShell 脚本。
@@ -27,7 +28,7 @@ function Start-HiddenScript {
   param([string]$ScriptName, [string]$ExtraArgs = '')
   $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
   if (-not (Test-Path $psExe)) { $psExe = 'powershell.exe' }
-  $target = Join-Path $Root $ScriptName
+  $target = Join-Path $PSScriptRoot $ScriptName
   $argLine = '-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $target + '"'
   if ($ExtraArgs) { $argLine += ' ' + $ExtraArgs }
   $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -498,7 +499,7 @@ function Invoke-Alarms($settings) {
 $mutex = New-Object System.Threading.Mutex($false, 'Local\DesktopReminder')
 if (-not $mutex.WaitOne(0)) { exit }
 
-$ErrorLog = Join-Path $Root 'reminder-error.log'
+$ErrorLog = Join-Path $script:DataDir 'reminder-error.log'
 while ($true) {
   if (Test-Path $StopFlag) { break }
   $now   = Get-Date

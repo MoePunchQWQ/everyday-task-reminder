@@ -3,8 +3,7 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Main = Join-Path $Root 'desktop-reminder.ps1'
+$Main = Join-Path $PSScriptRoot 'desktop-reminder.ps1'
 
 function Invoke-Demo($m) {
   if ($m -eq 'morning') { & $Main -DemoMorning }

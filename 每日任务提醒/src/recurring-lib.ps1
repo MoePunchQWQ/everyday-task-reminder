@@ -2,9 +2,10 @@
 # 由 desktop-reminder.ps1 / task-manager.ps1 / html-server.ps1 共用。
 # 星期编号：1=周一 ... 7=周日（ISO 8601）。
 
-$script:RecurringRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$script:RecurringFile = Join-Path $script:RecurringRoot 'recurring.json'
-$script:RecurringTasksFile = Join-Path $script:RecurringRoot 'tasks.json'
+if (-not (Get-Command Get-DataFile -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'common.ps1') }
+$script:RecurringRoot = $script:AppRoot
+$script:RecurringFile = Get-DataFile 'recurring.json'
+$script:RecurringTasksFile = Get-DataFile 'tasks.json'
 
 # 任务重要度系数：紧急重要=1 / 紧急不重要=0.75 / 不紧急重要=0.75 / 一般=0.5 / 不紧急不重要=0.25
 $script:ImportanceMap = [ordered]@{

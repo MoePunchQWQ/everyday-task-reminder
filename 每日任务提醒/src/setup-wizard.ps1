@@ -3,8 +3,9 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Flag = Join-Path $Root '.setup-done'
+. (Join-Path $PSScriptRoot 'common.ps1')
+$Root = $script:AppRoot
+$Flag = Join-Path (Get-DataDirPath) '.setup-done'
 $Ws = New-Object -ComObject WScript.Shell
 $Desktop = [Environment]::GetFolderPath('Desktop')
 $Startup = [Environment]::GetFolderPath('Startup')
@@ -130,7 +131,7 @@ if ($ans.autostart) {
 Mark-Done
 
 if ($ans.guide) {
-  $server = Join-Path $Root 'html-server.ps1'
+  $server = Join-Path $PSScriptRoot 'html-server.ps1'
   $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
   Start-Process -FilePath $ps -ArgumentList @('-NoProfile','-STA','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',('"'+$server+'"'),'-Port','8765') -WindowStyle Hidden
   Start-Sleep -Milliseconds 1200

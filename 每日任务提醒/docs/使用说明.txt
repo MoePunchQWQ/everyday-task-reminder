@@ -1,6 +1,85 @@
 ﻿桌面任务提醒 · 使用说明
 =========================
 
+【2026-12-21 更新：AI 课表截图识别 + src/static 分层重构】
+  一、目录重新分层 + 用户数据外置（可整体分发；旧布局数据首次运行自动迁移到用户目录）
+      每日任务提醒/（只含程序/文档/启动器，可直接压缩分发，不含 API Key 与个人数据）
+        *.cmd / *.vbs        双击入口（内容已改为调用 src\*.ps1；run-hidden.vbs 自动解析 src\）
+        src/                 PowerShell 脚本与共享库
+          common.ps1           路径约定、用户数据目录/旧数据迁移、JSON 读写、设置读写
+          ai-client.ps1        OpenAI 兼容 Chat/Vision 客户端（TLS1.2、超时、错误提取、JSON 模式降级）
+          schedule-lib.ps1     课表识别库：配置脱敏、默认 DeepSeek V4.1 Flash 单视觉模型解析、规范化、格式化、导出、导入任务
+          ai-schedule.ps1      课表识别命令行工具
+          desktop-reminder.ps1 / task-manager.ps1 / html-server.ps1 / demo.ps1 / setup-*.ps1
+          recurring-lib.ps1 / ai-lib.ps1 / 创建桌面快捷方式.ps1 / button-check常驻检查脚本.ps1
+        static/              前端（由 html-server 提供 / 与 /static/*）
+          index.html           页面骨架
+          css/app.css          全部样式（含深色模式、课表网格、配置卡片）
+          js/core.js / tasks.js / settings.js / ai.js / log.js / guide.js / app.js
+        data/                仅兼容旧版：首次运行迁移到 %USERPROFILE%\taskreminder\ 后自动删除
+        docs/                使用说明.txt、产品说明-详细版.md
+      用户数据目录：%USERPROFILE%\taskreminder\（如 C:\Users\<用户>\taskreminder\，可用环境变量 TASKREMINDER_HOME 覆盖）
+          tasks.json / settings.json / recurring.json / task-log.json / reminder-state.json
+          ai-config.json       AI 识别模型配置（含 API Key，只保存在用户目录，不随项目分发）
+          schedules/           每次课表识别保存的 schedule-*.json / .md / .ics
+          stop.flag / reminder-error.log / .setup-done 等运行标志
+      说明：本节点以下的历史章节仍保留原路径写法（如 data/、根目录的 tasks.json、
+      task-manager.ps1、任务提醒.html 等）；当前实际位置以本节点为准：程序在 src/、static/、docs/，
+      个人数据与 API Key 在 %USERPROFILE%\taskreminder\。分发时只压缩「每日任务提醒」文件夹即可；
+      换电脑时把 %USERPROFILE%\taskreminder\ 整个目录复制过去即可。html-server.ps1 现在只服务 static/ 目录，
+      /reminder.html 仍兼容跳转到首页。
+
+  二、AI 课表截图识别（默认 DeepSeek API + DeepSeek V4.1 Flash 单视觉模型；默认未配置时不联网）
+      入口：HTML 顶部「AI 识别」→ 子页签「课表截图识别」；桌面任务管理窗口「课表截图识别」标签页。
+      流程：上传截图（点击 / 拖拽 / Ctrl+V 粘贴，浏览器压缩到长边 1600px）
+            → 交给识别模型（默认 DeepSeek API + DeepSeek V4.1 Flash / deepseek-flash），一次输出结构化课表 JSON
+              （若模型只输出文字，则把该文字交给同一模型再解析一次为 JSON）
+            → 自动补节次时间、解析单双周、去重合并并规范化
+            → 页面展示周课表网格 + 课程清单；自动保存 %USERPROFILE%\taskreminder\schedules/*.json|md|ics
+            → 可下载 JSON / CSV / ICS、复制 Markdown，或「导入该周任务」写入所选自然周的 tasks.json。
+      配置：HTML「AI 识别 → 识别模型配置」（推荐）或直接编辑 %USERPROFILE%\taskreminder\ai-config.json：
+        vision：baseUrl / model / apiKey / apiKeyEnv / prompt / temperature / timeoutSeconds / jsonMode
+        schedule：termStartDate（学期第 1 周周一，yyyy-MM-dd，可空）、periodTimes（第 1-12 节起止时间）
+        默认配置：DeepSeek API https://api.deepseek.com + deepseek-flash（DeepSeek V4.1 Flash）
+        也支持其他 OpenAI 兼容视觉模型（qwen-vl-plus、glm-4v-plus 等）或本地部署的视觉服务
+        （如 http://127.0.0.1:8085/v1，可留空 API Key）；模型需支持图片输入并能按指令输出 JSON，
+        纯 OCR 模型 / 纯文本模型不适合作为唯一识别模型。
+        旧版 ocr + llm 双模型配置读取时自动迁移：取旧 ocr 段作为 vision，保存后写为新结构。
+        API Key 可留空改用环境变量（apiKeyEnv 指定，默认 DEEPSEEK_API_KEY）；本地接口（127.0.0.1/localhost）可直接留空。
+        配置接口只返回脱敏掩码（如 tes••••-key），前端留空保存不会覆盖原 Key。
+        点「测试连接」会用当前表单里的地址/模型/Key（无需先保存）实测视觉 OCR 小图并显示耗时与摘要；
+        测试通过后仍要再点「保存配置」，识别时才会使用新配置。
+        换了接口地址又没填新 Key 时，测试只按新地址对应的 apiKeyEnv 解析环境变量，不会把旧 Key 发到新地址。
+      导入规则：以所选日期所在自然周（周一~周日）生成任务，内容为「课程名 @地点」，sourceType=schedule；
+        若已设置学期第 1 周周一且课程带周次，会自动过滤该周无课的课程；已存在的相同课程自动跳过（幂等）。
+        未设置学期第 1 周周一时不按周次过滤（该周会出现课表上全部课程）。
+      命令行：powershell -ExecutionPolicy Bypass -File src\ai-schedule.ps1 -Image 课表.png -ImportWeek 2026-12-21
+              支持 -Text / -TextFile / -OcrOnly / -NoSave / -Json / -CheckConfig（查看配置与掩码，不打印明文 Key）。
+
+  三、本地服务接口（html-server.ps1）
+      GET  /api/ai/config           读取配置（{vision, schedule}，Key 脱敏）
+      POST /api/ai/config           保存配置（body 含 vision/schedule；clearApiKey:true 清空 Key）
+      POST /api/ai/test             测试连接（可带 vision 表单覆盖值，不落盘）→ {ok,message}
+      POST /api/ai/schedule/ocr     图片 base64 dataURL → 识别文字
+      POST /api/ai/schedule/parse   文字 → 结构化课表 + 格式化文本（save:true 时保存文件）
+      POST /api/ai/schedule/recognize  单模型识别 + 解析 + 保存 一步完成
+      POST /api/ai/schedule/import  课表 + weekStart → 写入 tasks.json
+      静态资源：GET /、/index.html、/reminder.html → static/index.html；/static/* → static 下文件（防目录穿越）
+      请求体上限 16MB，超出返回 413；错误统一返回 {"ok":false,"error":"中文说明"}。
+
+  四、回归验证（单视觉模型改造后）
+      1) 全部 src\*.ps1 用 PowerShell 语法解析器检查通过；全部 static/js/*.js 通过 node --check。
+      2) 单模型 mock 服务测试 15/15 通过：旧配置自动迁移为 vision、保存配置、测试连接（含表单覆盖值、
+         远程缺 Key 提示、换地址不沿用旧 Key）、识别截图一次直出课表（节次补齐/规范化）、
+         模型只输出文字时同一模型二次解析兜底、文字解析接口、OCR 接口。
+      3) 命令行测试通过：-Image -NoSave -Json 直出与兜底（usedTextFallback=true）、-OcrOnly、-CheckConfig。
+      4) 无头 Edge 真实页面回归 12/12 通过：单模型面板渲染（无 OCR 文本框）、页面保存配置重渲染、
+         测试连接并提示未保存、上传截图自动识别渲染课表网格、导出/导入按钮齐全、无 JS 异常；
+         22 步使用说明演示全部走完。
+      5) 演示步骤由 23 步变为 22 步：AI 模块 5 步（上传截图 / 识别模型配置 / 结构化结果与导出 /
+         文段解析 / 关键词配置），路由支持 #/ai?tab=schedule|text|kw。
+      （下方为早期双模型版本的历史记录，相关双模型描述已不再适用。）
+
 【2026-12-21 打包版新增】
   1. 使用说明演示：设置页「点击开始使用说明演示」按钮，依次演示任务提醒（6 步）、
      任务管理（按部分拆 7 步）、AI 识别（3 步）、设置（3 步）、任务日志（1 步），

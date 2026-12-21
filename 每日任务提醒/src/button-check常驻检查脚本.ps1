@@ -3,7 +3,10 @@
 #       确认合并窗口 15 个按钮的事件处理器未因作用域问题失效。
 # 说明：会真实触发按钮点击，但执行前后会备份并还原数据文件，不改动用户数据。
 $ErrorActionPreference = 'Continue'
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$srcDir = $PSScriptRoot
+$root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'common.ps1')
+$dataDir = Get-DataDirPath
 $fail = 0
 
 function Write-Check([string]$name, [bool]$ok, [string]$detail = '') {
@@ -13,19 +16,20 @@ function Write-Check([string]$name, [bool]$ok, [string]$detail = '') {
 }
 
 # ---------- 静态结构检查 ----------
-$tmPath = Join-Path $root 'task-manager.ps1'
+$tmPath = Join-Path $srcDir 'task-manager.ps1'
 $src = [IO.File]::ReadAllText($tmPath, [Text.Encoding]::UTF8)
 $errors = $null
 [void][System.Management.Automation.Language.Parser]::ParseFile($tmPath, [ref]$null, [ref]$errors)
 Write-Check 'task-manager.ps1 语法' ($errors.Count -eq 0) ($(if ($errors.Count) { $errors[0].Message } else { '' }))
 Write-Check '规则标签点源初始化（防作用域失效）' $src.Contains('. $script:InitializeRuleTabs }')
-Write-Check '浮窗隐藏启动参数 -ExtraArgs' ([IO.File]::ReadAllText((Join-Path $root 'desktop-reminder.ps1'), [Text.Encoding]::UTF8).Contains('-ExtraArgs'))
+Write-Check '浮窗隐藏启动参数 -ExtraArgs' ([IO.File]::ReadAllText((Join-Path $srcDir 'desktop-reminder.ps1'), [Text.Encoding]::UTF8).Contains('-ExtraArgs'))
+Write-Check '课表截图识别标签页已接入（单视觉模型）' ($src.Contains('课表截图识别') -and $src.Contains('Invoke-ScheduleRecognize'))
 
 # ---------- 数据备份 ----------
 $dataFiles = @('tasks.json', 'recurring.json', 'settings.json', 'task-log.json', 'reminder-state.json')
 $backup = @{}
 foreach ($f in $dataFiles) {
-  $p = Join-Path $root $f
+  $p = Join-Path $dataDir $f
   if (Test-Path -LiteralPath $p) { $backup[$f] = [IO.File]::ReadAllBytes($p) }
 }
 
@@ -46,13 +50,13 @@ $inject = @'
   $form.Dispose(); return
 '@
 $probeSrc = $src.Replace('[System.Windows.Forms.Application]::Run($form)', $inject)
-$probe = Join-Path $root '_button_check_probe.ps1'
+$probe = Join-Path $srcDir '_button_check_probe.ps1'
 [IO.File]::WriteAllText($probe, $probeSrc, (New-Object Text.UTF8Encoding($true)))
 $out = & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $probe 2>$null
 Remove-Item $probe -Force -ErrorAction SilentlyContinue
 
 # ---------- 数据还原 ----------
-foreach ($f in $backup.Keys) { [IO.File]::WriteAllBytes((Join-Path $root $f), $backup[$f]) }
+foreach ($f in $backup.Keys) { [IO.File]::WriteAllBytes((Join-Path $dataDir $f), $backup[$f]) }
 
 $tabLine = $out | Where-Object { $_ -like 'TAB_SWITCH=*' }
 Write-Check '每周循环按钮切换标签页' ($tabLine -eq 'TAB_SWITCH=每周循环任务') ($tabLine)

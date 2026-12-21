@@ -1,7 +1,8 @@
 ﻿# AI 识别预留模块：本地规则解析（可替换为外部大模型接口），关键词重要度绑定。
 # 依赖 recurring-lib.ps1 提供 Get-RecurringData / Save-RecurringData / Get-ImportanceCoefficient 等函数。
-$script:AiRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$script:AiLib = Join-Path $script:AiRoot 'recurring-lib.ps1'
+if (-not (Get-Command Get-DataFile -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'common.ps1') }
+$script:AiRoot = $script:SrcDir
+$script:AiLib = Join-Path $PSScriptRoot 'recurring-lib.ps1'
 if (-not (Get-Command Get-RecurringData -ErrorAction SilentlyContinue)) {
   if (Test-Path $script:AiLib) { . $script:AiLib }
 }
@@ -18,7 +19,7 @@ function Save-AiKeywords($keywords) {
 }
 
 function Get-AiCoefficientA {
-  $path = Join-Path $script:AiRoot 'settings.json'
+  $path = Get-DataFile 'settings.json'
   if (Test-Path $path) {
     try {
       $s = Get-Content -Raw -Encoding UTF8 $path | ConvertFrom-Json

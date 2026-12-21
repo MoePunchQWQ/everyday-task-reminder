@@ -22,15 +22,18 @@ namespace TaskManager {
 '@ -ReferencedAssemblies 'System.Windows.Forms','System.Core','System'
 }
 
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
-if (-not $TasksPath) { $TasksPath = Join-Path $Root 'tasks.json' }
+. (Join-Path $PSScriptRoot 'common.ps1')
+$Root = $script:AppRoot
+if (-not $TasksPath) { $TasksPath = Get-DataFile 'tasks.json' }
 $script:TasksPath = $TasksPath
-$script:LogPath = Join-Path $Root 'task-log.json'
+$script:LogPath = Get-DataFile 'task-log.json'
 
-$RecurringLib = Join-Path $Root 'recurring-lib.ps1'
+$RecurringLib = Join-Path $PSScriptRoot 'recurring-lib.ps1'
 if (Test-Path $RecurringLib) { . $RecurringLib }
-$AiLib = Join-Path $Root 'ai-lib.ps1'
+$AiLib = Join-Path $PSScriptRoot 'ai-lib.ps1'
 if (Test-Path $AiLib) { . $AiLib }
+$ScheduleLib = Join-Path $PSScriptRoot 'schedule-lib.ps1'
+if (Test-Path $ScheduleLib) { . $ScheduleLib }
 
 function Get-TasksData {
   if (-not (Test-Path $script:TasksPath)) {
@@ -512,33 +515,6 @@ foreach ($g in @($dgv, $dgvAll)) {
   $g.AlternatingRowsDefaultCellStyle.BackColor = [System.Drawing.Color]::FromArgb(250, 251, 252)
 }
 
-function Get-Settings {
-  $defaults = [pscustomobject]@{
-    popupWidth = 430; popupHeaderHeight = 44; popupFooterHeight = 52
-    popupRowHeight = 26; popupPadding = 16; popupMinHeight = 180; popupMaxHeight = 560
-    displayMode = 'html'; busyFactorA = 0.2; colorByImportance = $true; reminderEnabled = $true; alarms = @()
-  }
-  $path = Join-Path $Root 'settings.json'
-  if (Test-Path $path) {
-    try {
-      $s = Get-Content -Raw -Encoding UTF8 $path | ConvertFrom-Json
-      foreach ($p in @('popupWidth','popupHeaderHeight','popupFooterHeight','popupRowHeight','popupPadding','popupMinHeight','popupMaxHeight')) {
-        if ($null -ne $s.$p) { $defaults.$p = [int]$s.$p }
-      }
-      if ($null -ne $s.busyFactorA) { $defaults.busyFactorA = [double]$s.busyFactorA }
-      if ($null -ne $s.colorByImportance) { $defaults.colorByImportance = [bool]$s.colorByImportance }
-      if ($null -ne $s.reminderEnabled) { $defaults.reminderEnabled = [bool]$s.reminderEnabled }
-      if ($s.displayMode -in @('popup','html')) { $defaults.displayMode = [string]$s.displayMode }
-      if ($s.alarms) { $defaults.alarms = @($s.alarms) }
-    } catch { }
-  }
-  return $defaults
-}
-
-function Set-Settings($settings) {
-  $settings | ConvertTo-Json -Depth 8 | Out-File -FilePath (Join-Path $Root 'settings.json') -Encoding UTF8
-}
-
 $script:InitializeRuleTabs = {
   # 将原独立窗口「循环任务 · 长期任务 · AI 识别 · 定时闹钟」的标签页
   # 合并进主窗口的 $mainTabs，实现「任务管理 + 循环/长期」单窗口。
@@ -939,8 +915,8 @@ $script:InitializeRuleTabs = {
     } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '错误') }
   })
 
-  # ==================== AI 识别（预留模块） ====================
-  $tabAi = New-Object System.Windows.Forms.TabPage('AI 识别（预留）')
+  # ==================== AI 识别（预留模块：文段本地规则解析） ====================
+  $tabAi = New-Object System.Windows.Forms.TabPage('AI 文段解析')
   [void]$tabs.TabPages.Add($tabAi)
   $lblAiTip = New-Object System.Windows.Forms.Label
   $lblAiTip.Text = '输入一段文字，自动提取摘要、关键词、时间信息并创建任务；命中自定义关键词时按绑定重要度，否则为「一般」。'
@@ -1049,6 +1025,153 @@ $script:InitializeRuleTabs = {
   })
   $btnAiKwDel.Add_Click({
     foreach ($row in @($dgvAiKw.SelectedRows)) { $dgvAiKw.Rows.Remove($row) }
+  })
+
+  # ==================== 课表截图识别（单视觉模型） ====================
+  $tabSched = New-Object System.Windows.Forms.TabPage('课表截图识别')
+  [void]$tabs.TabPages.Add($tabSched)
+  $lblSchedTip = New-Object System.Windows.Forms.Label
+  $lblSchedTip.Text = '选择课表截图：默认由 DeepSeek API + DeepSeek V4.1 Flash 直接识别并解析为结构化课表；也可在左侧粘贴课表文字后解析。'
+  $lblSchedTip.Location = New-Object System.Drawing.Point(16, 10); $lblSchedTip.AutoSize = $true
+  $lblSchedTip.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblSchedTip.ForeColor = $script:ThemeMuted
+  $tabSched.Controls.Add($lblSchedTip)
+
+  $btnSchedChoose = New-Object System.Windows.Forms.Button
+  $btnSchedChoose.Text = '选择课表截图并识别…'; $btnSchedChoose.Location = New-Object System.Drawing.Point(16, 40)
+  $btnSchedChoose.Size = New-Object System.Drawing.Size(160, 32)
+  Set-PrimaryButton $btnSchedChoose; $tabSched.Controls.Add($btnSchedChoose)
+  $lblSchedImage = New-Object System.Windows.Forms.Label
+  $lblSchedImage.Text = '未选择图片'; $lblSchedImage.Location = New-Object System.Drawing.Point(186, 47)
+  $lblSchedImage.Size = New-Object System.Drawing.Size(210, 22); $lblSchedImage.AutoEllipsis = $true
+  $lblSchedImage.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblSchedImage.ForeColor = $script:ThemeMuted
+  $tabSched.Controls.Add($lblSchedImage)
+
+  $lblSchedOcr = New-Object System.Windows.Forms.Label
+  $lblSchedOcr.Text = '课表文字（可选：模型只输出文字时会自动二次解析；也可直接粘贴课表文字）：'
+  $lblSchedOcr.Location = New-Object System.Drawing.Point(16, 82); $lblSchedOcr.AutoSize = $true
+  $lblSchedOcr.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblSchedOcr.ForeColor = $script:ThemeText
+  $tabSched.Controls.Add($lblSchedOcr)
+  $txtSchedOcr = New-Object System.Windows.Forms.TextBox
+  $txtSchedOcr.Multiline = $true; $txtSchedOcr.ScrollBars = 'Vertical'; $txtSchedOcr.AcceptsReturn = $true
+  $txtSchedOcr.Location = New-Object System.Drawing.Point(16, 104); $txtSchedOcr.Size = New-Object System.Drawing.Size(380, 160)
+  $txtSchedOcr.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $tabSched.Controls.Add($txtSchedOcr)
+
+  $btnSchedParse = New-Object System.Windows.Forms.Button
+  $btnSchedParse.Text = '解析文字为课表'; $btnSchedParse.Location = New-Object System.Drawing.Point(16, 274)
+  $btnSchedParse.Size = New-Object System.Drawing.Size(140, 30)
+  Set-SecondaryButton $btnSchedParse; $tabSched.Controls.Add($btnSchedParse)
+
+  $dtpSchedWeek = New-Object System.Windows.Forms.DateTimePicker
+  $dtpSchedWeek.Format = 'Custom'; $dtpSchedWeek.CustomFormat = 'yyyy-MM-dd'
+  $dtpSchedWeek.Location = New-Object System.Drawing.Point(168, 277); $dtpSchedWeek.Size = New-Object System.Drawing.Size(104, 26)
+  $dtpSchedWeek.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
+  $todayForWeek = Get-Date
+  $dowForWeek = [int]$todayForWeek.DayOfWeek; if ($dowForWeek -eq 0) { $dowForWeek = 7 }
+  $dtpSchedWeek.Value = $todayForWeek.Date.AddDays(-($dowForWeek - 1))
+  $tabSched.Controls.Add($dtpSchedWeek)
+
+  $btnSchedImport = New-Object System.Windows.Forms.Button
+  $btnSchedImport.Text = '导入该周任务'; $btnSchedImport.Location = New-Object System.Drawing.Point(280, 274)
+  $btnSchedImport.Size = New-Object System.Drawing.Size(116, 30)
+  Set-SecondaryButton $btnSchedImport; $tabSched.Controls.Add($btnSchedImport)
+
+  $lblSchedStatus = New-Object System.Windows.Forms.Label
+  $lblSchedStatus.Text = '尚未识别。默认模型：DeepSeek API + DeepSeek V4.1 Flash（deepseek-flash）；可在 HTML 版「AI 识别」页配置或测试连接。'
+  $lblSchedStatus.Location = New-Object System.Drawing.Point(16, 316); $lblSchedStatus.Size = New-Object System.Drawing.Size(380, 60)
+  $lblSchedStatus.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblSchedStatus.ForeColor = $script:ThemeMuted
+  $tabSched.Controls.Add($lblSchedStatus)
+
+  $lblSchedResult = New-Object System.Windows.Forms.Label
+  $lblSchedResult.Text = '解析结果（格式化输出）'
+  $lblSchedResult.Location = New-Object System.Drawing.Point(420, 42); $lblSchedResult.AutoSize = $true
+  $lblSchedResult.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10, [System.Drawing.FontStyle]::Bold)
+  $lblSchedResult.ForeColor = $script:ThemeBlue; $tabSched.Controls.Add($lblSchedResult)
+  $txtSchedResult = New-Object System.Windows.Forms.TextBox
+  $txtSchedResult.Multiline = $true; $txtSchedResult.ReadOnly = $true; $txtSchedResult.ScrollBars = 'Both'; $txtSchedResult.WordWrap = $false
+  $txtSchedResult.Location = New-Object System.Drawing.Point(420, 70); $txtSchedResult.Size = New-Object System.Drawing.Size(380, 310)
+  $txtSchedResult.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $txtSchedResult.BackColor = [System.Drawing.Color]::White
+  $tabSched.Controls.Add($txtSchedResult)
+  $lblSchedHint = New-Object System.Windows.Forms.Label
+  $lblSchedHint.Text = "每次解析结果自动保存到 $(Join-Path $script:DataDir 'schedules')（json / md / ics）。「导入该周任务」按日期框所在自然周写入任务，已存在的相同课程自动跳过。"
+  $lblSchedHint.Location = New-Object System.Drawing.Point(420, 388); $lblSchedHint.Size = New-Object System.Drawing.Size(380, 54)
+  $lblSchedHint.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblSchedHint.ForeColor = $script:ThemeMuted
+  $tabSched.Controls.Add($lblSchedHint)
+
+  $script:schedResult = $null
+  $script:schedBusy = $false
+
+  $btnSchedChoose.Add_Click({
+    if ($script:schedBusy) { return }
+    $dlg = New-Object System.Windows.Forms.OpenFileDialog
+    $dlg.Title = '选择课表截图'
+    $dlg.Filter = '图片文件|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif|所有文件|*.*'
+    if ($dlg.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
+    $script:schedBusy = $true
+    try {
+      $lblSchedImage.Text = [System.IO.Path]::GetFileName($dlg.FileName)
+      $lblSchedStatus.Text = '正在调用识别模型（DeepSeek API + DeepSeek V4.1 Flash 默认 · OCR + 结构化解析），请稍候…'
+      $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+      [System.Windows.Forms.Application]::DoEvents()
+      $dataUrl = ConvertTo-ImageDataUrl $dlg.FileName
+      $res = Invoke-ScheduleRecognize -DataUrl $dataUrl
+      $sched = $res.schedule
+      $formatted = $res.formattedText
+      $saved = $res.saved
+      if ($res.ocrText) { $txtSchedOcr.Text = $res.ocrText }
+      $script:schedResult = $sched
+      $txtSchedResult.Text = ($formatted -replace "`r?`n", "`r`n")
+      if ($res.usedTextFallback) {
+        $lblSchedStatus.Text = "识别完成（模型先输出文字，已由同一模型二次解析为课表）：共 $($sched.courses.Count) 条上课安排，结果已保存到 $($saved.json)。"
+      } else {
+        $lblSchedStatus.Text = "识别完成：共 $($sched.courses.Count) 条上课安排，结果已保存到 $($saved.json)。可在左侧粘贴课表文字后点「解析文字为课表」。"
+      }
+    } catch {
+      $lblSchedStatus.Text = '识别失败：' + $_.Exception.Message
+      [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '课表识别失败')
+    } finally {
+      $form.Cursor = [System.Windows.Forms.Cursors]::Default
+      $script:schedBusy = $false
+    }
+  })
+
+  $btnSchedParse.Add_Click({
+    if ($script:schedBusy) { return }
+    $text = $txtSchedOcr.Text.Trim()
+    if (-not $text) { [System.Windows.Forms.MessageBox]::Show('请先选择课表截图识别，或把课表文字粘贴到左侧文本框中。', '提示'); return }
+    $script:schedBusy = $true
+    try {
+      $lblSchedStatus.Text = '正在调用识别模型解析课表结构，请稍候…'
+      $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+      [System.Windows.Forms.Application]::DoEvents()
+      $sched = Invoke-ScheduleParse -Text $text
+      $formatted = Format-ScheduleText $sched
+      $saved = Save-ScheduleArtifacts -Schedule $sched -OcrText $text -FormattedText $formatted
+      $script:schedResult = $sched
+      $txtSchedResult.Text = ($formatted -replace "`r?`n", "`r`n")
+      $lblSchedStatus.Text = "解析完成：共 $($sched.courses.Count) 条上课安排，结果已保存到 $($saved.json)。"
+    } catch {
+      $lblSchedStatus.Text = '解析失败：' + $_.Exception.Message
+      [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '课表解析失败')
+    } finally {
+      $form.Cursor = [System.Windows.Forms.Cursors]::Default
+      $script:schedBusy = $false
+    }
+  })
+
+  $btnSchedImport.Add_Click({
+    if ($null -eq $script:schedResult) { [System.Windows.Forms.MessageBox]::Show('请先识别或解析课表，再导入任务。', '提示'); return }
+    try {
+      $weekStart = $dtpSchedWeek.Value.ToString('yyyy-MM-dd')
+      $res = Import-ScheduleToTasks -Schedule $script:schedResult -WeekStart $weekStart
+      Load-Day
+      try { Load-All } catch { }
+      $weekInfo = if ($res.weekNo -gt 0) { "学期第 $($res.weekNo) 周" } else { '未设置学期起始日，按全部周次导入' }
+      $lblSchedStatus.Text = "已导入：新增 $($res.created) 条，已存在跳过 $($res.skippedExisting) 条，周次不符过滤 $($res.filteredByWeek) 条（$($res.weekStart) 这一周，$weekInfo）。"
+      Show-Toast "已导入 $($res.created) 条课表任务到 $($res.weekStart) 这一周"
+    } catch {
+      $lblSchedStatus.Text = '导入失败：' + $_.Exception.Message
+      [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '导入失败')
+    }
   })
 
   # ==================== 定时闹钟（任务管理页末尾） ====================
