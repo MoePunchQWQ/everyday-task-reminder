@@ -1,0 +1,5 @@
+Set ws = CreateObject("WScript.Shell")
+dir = Left(WScript.ScriptFullName, InStrRev(WScript.ScriptFullName, "\"))
+ps = ws.ExpandEnvironmentStrings("%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe")
+cmd = """" & ps & """ -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & dir & "task-manager.ps1"""
+ws.Run cmd, 0, False
