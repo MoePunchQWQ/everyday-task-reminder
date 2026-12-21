@@ -1,6 +1,6 @@
-# 桌面任务提醒系统 · 产品说明（简略版）
+# 桌面任务提醒系统 Readme
 
-## 一句话
+## 功能
 
 开机自动提醒今日任务、每晚 23:00 提醒填写明日任务的**本地优先 Windows 桌面工具**，附带循环任务、长期任务排期、定时闹钟、**AI 课表截图识别（DeepSeek V4.1 Flash 单一视觉模型）**与本地规则文段解析。
 
@@ -35,12 +35,6 @@
 ```
 
 > **个人数据不在项目目录**：运行数据与 API Key 统一保存在 `%USERPROFILE%\taskreminder\`（例如 `C:\Users\<用户>\taskreminder\`），含 `ai-config.json`、`tasks.json`、`settings.json`、`recurring.json`、`task-log.json`、`reminder-state.json` 与 `schedules/`。旧版项目内 `data/` 会在首次运行时自动迁移到该目录并清理，项目文件夹本身可以放心打包分发。
-
-## 分发 / 换电脑
-
-- 直接压缩 `每日任务提醒/` 文件夹分发给他人即可：里面只有程序、脚本、文档和启动器，**不含 API Key、任务或课表记录**。
-- 对方首次运行 `首次运行.cmd` 或 `HTML版任务提醒.cmd` 会自动创建 `%USERPROFILE%\taskreminder\` 并写入默认配置。
-- 迁移自己的数据到另一台电脑：复制 `%USERPROFILE%\taskreminder\` 整个目录过去即可；网络/多用户环境可用环境变量 `TASKREMINDER_HOME` 指向自定义数据目录。
 
 ## 三步上手
 
@@ -96,6 +90,6 @@ powershell -ExecutionPolicy Bypass -File src\ai-schedule.ps1 -CheckConfig
 
 ## 特点
 
-本地存储、默认不联网、零第三方依赖；桌面与 HTML 共用同一份用户目录数据（`%USERPROFILE%\taskreminder\`）；项目目录不含个人数据与 API Key，可直接分发；保存按钮统一蓝底白字；重要度标色可关闭并保留文字标签；旧版项目目录数据首次运行自动迁移到用户目录。
+本地存储、默认不联网、零第三方依赖；桌面与 HTML 共用同一份用户目录数据（`%USERPROFILE%\taskreminder\`）；保存按钮统一蓝底白字；重要度标色可关闭并保留文字标签；旧版项目目录数据首次运行自动迁移到用户目录。
 
 详细功能、架构、接口、排障见 `每日任务提醒/docs/产品说明-详细版.md`；日常维护见 `每日任务提醒/docs/使用说明.txt`。
