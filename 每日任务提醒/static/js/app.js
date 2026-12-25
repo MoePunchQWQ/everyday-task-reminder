@@ -19,4 +19,4 @@ if(!location.hash)location.hash='#/reminder';else route();
 
 // 心跳：页面打开期间每 20 秒通知本地服务保持存活；页面关闭后心跳停止，
 // 服务空闲 90 秒后自动退出，避免残留后台控制台进程。
-setInterval(()=>{fetch('/api/ping').catch(()=>{})},20000);
+setInterval(()=>{fetch('/api/ping',{headers:{'X-App-Token':appToken()}}).catch(()=>{})},20000);

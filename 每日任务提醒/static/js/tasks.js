@@ -21,7 +21,6 @@ async function renderReminder(p){
 async function renderTasks(p){
   await loadTasks(); await loadSettings();
   const date=p.get('date')||today();
-  const orig=getTasks(date);
   $('#view').innerHTML='<div class="card">'+
     '<div class="hd">任务管理 <span class="badge">'+esc(date)+'</span></div>'+
     '<div class="bd">'+
@@ -89,7 +88,9 @@ async function renderTasks(p){
       '</div></div>';
 
   function renderTable(){
-    const pairs=sortTasks(orig).map(t=>({t,idx:orig.indexOf(t)}));
+    // 每次渲染都从 state.tasks 现取当前日期的任务数组，避免生成/排期刷新后仍操作旧数组
+    const list=getTasks(date);
+    const pairs=sortTasks(list).map(t=>({t,idx:list.indexOf(t)}));
     const tb=$('#tTable tbody');
     tb.innerHTML=pairs.length?pairs.map(function(x){
       const t=x.t,i=x.idx;
@@ -101,17 +102,18 @@ async function renderTasks(p){
         '<td><select class="cell-importance" data-i="'+i+'">'+importanceOptions(t.importance||'一般')+'</select></td>'+
         '<td><input type="checkbox" class="cell-done" data-i="'+i+'" '+(t.done?'checked':'')+'><button class="btn sm danger" data-del="'+i+'" style="margin-left:6px">删</button></td></tr>';
     }).join(''):'<tr><td colspan="6" class="empty">（暂无任务，请在下方添加）</td></tr>';
-    $$('.cell-content',tb).forEach(el=>el.onchange=()=>{orig[+el.dataset.i].content=el.value.trim()});
-    $$('.cell-start',tb).forEach(el=>el.onchange=()=>{const t=orig[+el.dataset.i],n=normTime(el.value);if(n===null){toast('时间无法识别');el.value=t.start;return;}t.start=n;el.value=n});
-    $$('.cell-end',tb).forEach(el=>el.onchange=()=>{const t=orig[+el.dataset.i],n=normTime(el.value);if(n===null){toast('时间无法识别');el.value=t.end;return;}t.end=n;el.value=n});
-    $$('.cell-allday',tb).forEach(el=>el.onchange=()=>{const t=orig[+el.dataset.i];t.allDay=el.checked;if(el.checked){t.start='';t.end=''}renderTable()});
-    $$('.cell-importance',tb).forEach(el=>el.onchange=()=>{const t=orig[+el.dataset.i];t.importance=el.value;t.c=impCoef(el.value);renderTable()});
-    $$('.cell-done',tb).forEach(el=>el.onchange=()=>{const t=orig[+el.dataset.i];t.done=el.checked;el.closest('tr').classList.toggle('done',el.checked);updateBulk();renderLong()});
-    $$('[data-del]',tb).forEach(el=>el.onclick=async()=>{orig.splice(+el.dataset.del,1);await saveTasks();renderTable();updateBulk();renderLong();toast('已删除并保存')});
+    $$('.cell-content',tb).forEach(el=>el.onchange=()=>{list[+el.dataset.i].content=el.value.trim()});
+    $$('.cell-start',tb).forEach(el=>el.onchange=()=>{const t=list[+el.dataset.i],n=normTime(el.value);if(n===null){toast('时间无法识别');el.value=t.start;return;}t.start=n;el.value=n});
+    $$('.cell-end',tb).forEach(el=>el.onchange=()=>{const t=list[+el.dataset.i],n=normTime(el.value);if(n===null){toast('时间无法识别');el.value=t.end;return;}t.end=n;el.value=n});
+    $$('.cell-allday',tb).forEach(el=>el.onchange=()=>{const t=list[+el.dataset.i];t.allDay=el.checked;if(el.checked){t.start='';t.end=''}renderTable()});
+    $$('.cell-importance',tb).forEach(el=>el.onchange=()=>{const t=list[+el.dataset.i];t.importance=el.value;t.c=impCoef(el.value);renderTable()});
+    $$('.cell-done',tb).forEach(el=>el.onchange=()=>{const t=list[+el.dataset.i];t.done=el.checked;el.closest('tr').classList.toggle('done',el.checked);updateBulk();renderLong()});
+    $$('[data-del]',tb).forEach(el=>el.onclick=async()=>{list.splice(+el.dataset.del,1);await saveTasks();renderTable();updateBulk();renderLong();toast('已删除并保存')});
     updateBulk();
   }
   function updateBulk(){
-    const b=$('#btnBulk');if(b)b.textContent=(orig.length>0&&orig.every(t=>t.done))?'一键取消':'一键完成';
+    const list=getTasks(date);
+    const b=$('#btnBulk');if(b)b.textContent=(list.length>0&&list.every(t=>t.done))?'一键取消':'一键完成';
   }
 
   $('#btnAdd').onclick=async()=>{
@@ -122,20 +124,23 @@ async function renderTasks(p){
     if(s===null){toast('开始时间无法识别');return;}
     if(e===null){toast('结束时间无法识别');return;}
     const importance=$('#tImportance').value;
-    orig.push({content,start:s,end:e,done:false,allDay,importance,c:impCoef(importance)});
+    const list=getTasks(date);
+    list.push({content,start:s,end:e,done:false,allDay,importance,c:impCoef(importance)});
     await saveTasks();
     $('#tContent').value='';$('#tStart').value='';$('#tEnd').value='';$('#tAllDay').checked=false;
     renderTable();renderLong();toast('保存成功');$('#tContent').focus();
   };
   $('#btnSave').onclick=async()=>{try{await saveTasks();updateBulk();toast('保存成功')}catch(err){toast('保存失败：'+err.message)}};
   $('#btnBulk').onclick=async()=>{
-    if(!orig.length)return;
-    const allDone=orig.every(t=>t.done);
-    orig.forEach(t=>t.done=!allDone);
+    const list=getTasks(date);
+    if(!list.length)return;
+    const allDone=list.every(t=>t.done);
+    list.forEach(t=>t.done=!allDone);
     await saveTasks();renderTable();renderLong();toast(allDone?'已一键取消':'已一键完成');
   };
   $('#btnClear').onclick=()=>{
-    const done=orig.map((t,i)=>({t,i})).filter(x=>x.t.done);
+    const cur=getTasks(date);
+    const done=cur.map((t,i)=>({t,i})).filter(x=>x.t.done);
     if(!done.length){toast('当前日期没有已完成的任务');return;}
     const box=$('#clearBox');
     box.innerHTML='<div class="clear-box"><div style="font-weight:bold;margin-bottom:8px">选择要清空的任务（将移入任务日志）</div>'+
@@ -149,11 +154,12 @@ async function renderTasks(p){
       const idx=$$('.clr',box).filter(c=>c.checked).map(c=>+c.dataset.i);
       if(!idx.length){toast('未选择任务');return;}
       await loadLog();
-      const archived=idx.map(i=>orig[i]).filter(Boolean);
+      const list=getTasks(date);
+      const archived=idx.map(i=>list[i]).filter(Boolean);
       const entries=state.log.entries||[];
       archived.forEach(t=>entries.push({originalDate:date,archivedAt:new Date().toLocaleString('zh-CN'),content:t.content,start:t.start,end:t.end,done:true}));
       state.log.entries=entries;
-      for(let k=idx.length-1;k>=0;k--)orig.splice(idx[k],1);
+      for(let k=idx.length-1;k>=0;k--)list.splice(idx[k],1);
       await api('log','POST',state.log);
       await saveTasks();
       resetCache('log');

@@ -5,9 +5,18 @@ const p2=n=>String(n).padStart(2,'0');
 function today(){const d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
 function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);const close=()=>t.remove();t.onclick=close;setTimeout(close,1000)}
 
+// 每次启动本地服务随机生成的会话令牌，由服务端注入首页 <meta name="app-token">；
+// 所有 /api/* 请求必须通过 X-App-Token 请求头携带（跨站页面无法读取该标签）。
+function appToken(){
+  const m=document.querySelector('meta[name="app-token"]');
+  return m?m.content:'';
+}
 async function api(path,method='GET',data){
-  const opt={method,headers:{'Content-Type':'application/json; charset=utf-8'}};
-  if(data!==undefined)opt.body=JSON.stringify(data);
+  const opt={method,headers:{'X-App-Token':appToken()}};
+  if(data!==undefined){
+    opt.headers['Content-Type']='application/json; charset=utf-8';
+    opt.body=JSON.stringify(data);
+  }
   let r;
   try{ r=await fetch('/api/'+path,opt); }
   catch(err){ throw new Error('无法连接本地服务，请确认已双击「HTML版任务提醒.cmd」启动'); }

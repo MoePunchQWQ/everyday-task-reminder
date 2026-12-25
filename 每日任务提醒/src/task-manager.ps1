@@ -176,6 +176,19 @@ function Sort-TaskList($tasks) {
     @{ Expression = { [string]$_.content }; Ascending = $true })
 }
 
+# ---------- 保存任务时保留原始记录中的来源元数据 ----------
+# 界面表格只承载可视/可编辑字段；sourceId、sourceDate、assignedIndex 等字段必须从加载时的原始任务对象
+# （保存在 DataGridViewRow.Tag 中）继承，否则每周任务去重失效会被重复生成、长期任务进度统计失真。
+function Merge-TaskRecord {
+  param($Base, [System.Collections.IDictionary]$Fields)
+  $merged = [ordered]@{}
+  if ($null -ne $Base) {
+    foreach ($p in $Base.PSObject.Properties) { $merged[$p.Name] = $p.Value }
+  }
+  foreach ($k in $Fields.Keys) { $merged[$k] = $Fields[$k] }
+  return [pscustomobject]$merged
+}
+
 # ---------- 保存成功提示（1 秒后 / 点击自动关闭） ----------
 function Show-Toast {
   param([string]$Message)
@@ -252,7 +265,18 @@ if ($SelfTest) {
     Save-TasksData $test
     $loaded = Get-TasksData
     $items = @(Sort-TaskList @(Get-DayTasks $loaded '2026-12-03'))
-    "self_test=ok;time_errors=$($bad.Count);sorted=$($items[0].content),$($items[1].content);detail=$($bad -join '|')"
+    $baseTask = [pscustomobject]@{
+      content='背单词'; start='08:00'; end='08:30'; allDay=$false; done=$false
+      importance='一般'; c=0.5; sourceId='w1'; sourceDate='2026-12-03'; sourceType='weekly'; scheduleKey=''; assignedIndex=2
+    }
+    $mergedTask = Merge-TaskRecord -Base $baseTask -Fields ([ordered]@{
+      content='背单词'; start='08:00'; end='08:30'; allDay=$false; done=$true
+      importance='紧急重要'; c=(Get-ImportanceCoefficient '紧急重要'); sourceType='weekly'; scheduleKey=''
+    })
+    $mergeKeepOk = ([string]$mergedTask.sourceId -eq 'w1' -and [string]$mergedTask.sourceDate -eq '2026-12-03' -and [int]$mergedTask.assignedIndex -eq 2 -and [double]$mergedTask.c -eq 1 -and [bool]$mergedTask.done)
+    $newTask = Merge-TaskRecord -Base $null -Fields ([ordered]@{ content='新任务'; start='09:00'; end='10:00'; allDay=$false; done=$false; importance='一般'; c=0.5; sourceType=''; scheduleKey='' })
+    $mergeNewOk = (-not ($newTask.PSObject.Properties.Name -contains 'sourceId') -and [double]$newTask.c -eq 0.5)
+    "self_test=ok;time_errors=$($bad.Count);sorted=$($items[0].content),$($items[1].content);merge_ok=$($mergeKeepOk -and $mergeNewOk);detail=$($bad -join '|')"
   } finally {
     if (Test-Path $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
   }
@@ -1535,6 +1559,8 @@ function Load-Day {
       $ad, [bool]$t.done,
       [string]$t.importance, [string]$t.sourceType, [string]$t.scheduleKey)
     $idx = $script:dgv.Rows.Count - 1
+    # 保留原始任务对象，保存时据此还原 sourceId/sourceDate/assignedIndex 等未显示字段
+    $script:dgv.Rows[$idx].Tag = $t
     $script:dgv.Rows[$idx].Cells['content'].Style.ForeColor = Get-ImportanceColor ([string]$t.importance) $useColor
   }
   $script:lblStatus.Text = "$date · $($script:dgv.Rows.Count) 条"
@@ -1569,16 +1595,18 @@ function Save-Day {
       $row.Cells['start'].Value = $s
       $row.Cells['end'].Value = $e
     }
-    $tasks += [pscustomobject]@{
+    $importance = [string]$row.Cells['importance'].Value
+    $tasks += Merge-TaskRecord -Base $row.Tag -Fields ([ordered]@{
       content     = [string]$row.Cells['content'].Value
       start       = $s
       end         = $e
       allDay      = $ad
       done        = [bool]$row.Cells['done'].Value
-      importance  = [string]$row.Cells['importance'].Value
+      importance  = $importance
+      c           = Get-ImportanceCoefficient $importance
       sourceType  = [string]$row.Cells['sourceType'].Value
       scheduleKey = [string]$row.Cells['scheduleKey'].Value
-    }
+    })
   }
   $tasks = @(Sort-TaskList $tasks)
   $data = Get-TasksData

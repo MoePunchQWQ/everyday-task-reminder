@@ -36,6 +36,16 @@ $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://127.0.0.1:$Port/")
 $listener.Start()
 
+# 安全基线：仅同源访问 + 每次启动随机生成的会话令牌（经首页 <meta name="app-token"> 下发给页面脚本）。
+# 说明：不向任何响应写 Access-Control-Allow-Origin，跨站页面既无法读取响应，也无法携带令牌调用接口。
+$script:SessionToken = ([guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N'))
+$script:AllowedHosts = @("127.0.0.1:$Port", "localhost:$Port")
+$script:AllowedOrigins = @("http://127.0.0.1:$Port", "http://localhost:$Port")
+if ($Port -eq 80) {
+  $script:AllowedHosts += @('127.0.0.1', 'localhost')
+  $script:AllowedOrigins += @('http://127.0.0.1', 'http://localhost')
+}
+
 # 空闲自动退出：任何请求刷新该时间戳；页面关闭后心跳停止，超时即退出进程。
 $script:LastActivity = Get-Date
 
@@ -43,10 +53,19 @@ function Write-RespBytes($ctx, [int]$code, [byte[]]$bytes, [string]$ctype = 'app
   $r = $ctx.Response
   $r.StatusCode = $code
   $r.ContentType = $ctype
-  try { $r.Headers.Set('Access-Control-Allow-Origin', '*') } catch { }
+  # 不设置 Access-Control-Allow-Origin：默认即为同源策略，禁止跨站读取响应
   try { $r.Headers.Set('Cache-Control', 'no-store') } catch { }
+  try { $r.Headers.Set('X-Content-Type-Options', 'nosniff') } catch { }
+  try { $r.Headers.Set('X-Frame-Options', 'DENY') } catch { }
+  try { $r.Headers.Set('Referrer-Policy', 'no-referrer') } catch { }
   $r.ContentLength64 = $bytes.Length
   try { $r.OutputStream.Write($bytes, 0, $bytes.Length) } finally { $r.Close() }
+}
+
+function New-HttpException([int]$Status, [string]$Message) {
+  $ex = New-Object System.Exception($Message)
+  $ex.Data['HttpStatus'] = $Status
+  return $ex
 }
 
 function Write-Resp($ctx, [int]$code, [string]$body, [string]$ctype = 'application/json; charset=utf-8') {
@@ -120,13 +139,58 @@ while ($true) {
   } catch { break }
   $script:LastActivity = Get-Date
   try {
-    $path   = $ctx.Request.Url.AbsolutePath
-    $method = $ctx.Request.HttpMethod.ToUpper()
+    $req    = $ctx.Request
+    $path   = $req.Url.AbsolutePath
+    $method = $req.HttpMethod.ToUpper()
+
+    # ---------- 安全校验（先于任何业务处理） ----------
+    # 1) Host 只允许 127.0.0.1 / localhost：阻止 DNS rebinding 把恶意域名解析到本机
+    $hostHeader = ([string]$req.Headers['Host']).Trim()
+    if ($script:AllowedHosts -notcontains $hostHeader) {
+      throw (New-HttpException 403 '非法的 Host 请求头')
+    }
+    if ($path.StartsWith('/api/')) {
+      # 2) Origin：浏览器跨站请求一定带 Origin（或为空/为 null），只接受本服务同源来源
+      $origin = ([string]$req.Headers['Origin']).Trim()
+      if ($origin -and ($script:AllowedOrigins -notcontains $origin)) {
+        throw (New-HttpException 403 '跨站请求已被拒绝')
+      }
+      # 3) 仅允许 GET/POST；跨站预检 OPTIONS 直接拒绝（响应也不含 CORS 头）
+      if ($method -ne 'GET' -and $method -ne 'POST') {
+        throw (New-HttpException 403 '不支持的请求方法')
+      }
+      # 4) 写请求强制 application/json，杜绝 text/plain 等“简单请求”绕过预检
+      if ($method -eq 'POST') {
+        $ctype = ([string]$req.Headers['Content-Type']).Trim()
+        if ($ctype -notmatch '^application/json(?:\s*;|$)') {
+          throw (New-HttpException 415 'Content-Type 必须为 application/json')
+        }
+      }
+      # 5) 会话令牌：每次启动随机生成，仅同源首页可读取；无令牌或令牌不匹配一律拒绝
+      $token = [string]$req.Headers['X-App-Token']
+      if (-not $token -or $token -cne $script:SessionToken) {
+        throw (New-HttpException 403 '访问令牌无效或缺失（本地服务可能已重启），请刷新页面后重试')
+      }
+    }
 
     # ---------- 静态资源：/、/index.html、/reminder.html、/static/* ----------
     $staticFile = Resolve-StaticFile $path
     if ($staticFile) {
-      $bytes = [System.IO.File]::ReadAllBytes($staticFile)
+      if ([System.IO.Path]::GetFileName($staticFile) -eq 'index.html') {
+        # 首页注入本次启动的会话令牌（同源页面脚本读取，跨站无法读取）
+        $html = [System.IO.File]::ReadAllText($staticFile, $enc)
+        if ($html.IndexOf('name="app-token"', [System.StringComparison]::Ordinal) -lt 0) {
+          $metaTag = '<meta name="app-token" content="' + $script:SessionToken + '">'
+          if ($html -match '<head[^>]*>') {
+            $html = ([regex]'<head[^>]*>').Replace($html, ('$&' + "`r`n" + $metaTag), 1)
+          } else {
+            $html = $metaTag + "`r`n" + $html
+          }
+        }
+        $bytes = $enc.GetBytes($html)
+      } else {
+        $bytes = [System.IO.File]::ReadAllBytes($staticFile)
+      }
       Write-RespBytes $ctx 200 $bytes (Get-ContentType $staticFile)
     }
     elseif ($path -eq '/favicon.ico') {
@@ -246,7 +310,10 @@ while ($true) {
     }
   } catch {
     $status = 500
-    try { if ($_.Exception -is [System.IO.InvalidDataException]) { $status = 413 } } catch { }
+    try {
+      if ($_.Exception.Data -and $_.Exception.Data.Contains('HttpStatus')) { $status = [int]$_.Exception.Data['HttpStatus'] }
+      elseif ($_.Exception -is [System.IO.InvalidDataException]) { $status = 413 }
+    } catch { }
     $msg = $_.Exception.Message
     try { Write-Resp $ctx $status (ConvertTo-JsonError $msg) } catch { }
   }
