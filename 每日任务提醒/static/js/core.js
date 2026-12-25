@@ -42,6 +42,39 @@ function copyText(text){
   const ok=document.execCommand('copy');ta.remove();return ok?Promise.resolve():Promise.reject(new Error('复制失败'));
 }
 
+// ---------- 页面目录与可配置快捷栏 ----------
+// 按「日常操作 / 计划规则 / 辅助工具」分组；设置恒定保留，避免用户隐藏后无法恢复
+const NAV_ITEMS=[
+  {key:'reminder', label:'提醒',     group:'日常操作'},
+  {key:'tasks',    label:'任务管理', group:'日常操作'},
+  {key:'weekly',   label:'每周循环', group:'计划规则'},
+  {key:'longterm', label:'长期任务', group:'计划规则'},
+  {key:'alarms',   label:'定时闹钟', group:'计划规则'},
+  {key:'ai',       label:'AI 识别',  group:'辅助工具'},
+  {key:'settings', label:'设置',     group:'辅助工具', fixed:true},
+  {key:'log',      label:'任务日志', group:'辅助工具'}
+];
+const NAV_GROUPS=['日常操作','计划规则','辅助工具'];
+const DEFAULT_NAV_ITEMS=NAV_ITEMS.map(x=>x.key);
+function getNavItems(){
+  const raw=state.settings&&state.settings.navItems;
+  const allow=Array.isArray(raw)?raw.filter(k=>NAV_ITEMS.some(x=>x.key===k)):DEFAULT_NAV_ITEMS.slice();
+  if(allow.indexOf('settings')<0)allow.push('settings');
+  return allow;
+}
+function applyNav(){
+  const allow=getNavItems();
+  $$('#nav a').forEach(a=>{a.hidden=allow.indexOf(a.dataset.v)<0});
+}
+// 四个任务类页面之间的子导航（内容独立成页，互跳保留当前日期）
+const PLAN_PAGES=[['tasks','任务管理'],['weekly','每周循环'],['longterm','长期任务'],['alarms','定时闹钟']];
+function planLinks(active,date){
+  const q=date?('?date='+encodeURIComponent(date)):'';
+  return '<div class="quick-links">'+PLAN_PAGES.map(function(x){
+    return x[0]===active?'<span class="ql cur">'+x[1]+'</span>':'<a class="ql" href="#/'+x[0]+q+'">'+x[1]+'</a>';
+  }).join('')+'</div>';
+}
+
 const state={tasks:null,settings:null,log:null,recurring:null};
 async function loadTasks(){if(!state.tasks)state.tasks=await api('tasks')}
 async function loadSettings(){if(!state.settings)state.settings=await api('settings')}

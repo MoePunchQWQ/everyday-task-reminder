@@ -165,6 +165,7 @@ function Get-DefaultSettings {
     popupWidth = 430; popupHeaderHeight = 44; popupFooterHeight = 52
     popupRowHeight = 26; popupPadding = 16; popupMinHeight = 180; popupMaxHeight = 560
     displayMode = 'html'; busyFactorA = 0.2; colorByImportance = $true; reminderEnabled = $true; alarms = @()
+    navItems = @('reminder','tasks','weekly','longterm','alarms','ai','settings','log')
   }
 }
 
@@ -181,6 +182,7 @@ function Get-Settings {
     if ($null -ne $s.reminderEnabled) { $defaults.reminderEnabled = [bool]$s.reminderEnabled }
     if ($s.displayMode -in @('popup','html')) { $defaults.displayMode = [string]$s.displayMode }
     if ($s.alarms) { $defaults.alarms = @($s.alarms) }
+    if ($s.navItems) { $defaults.navItems = @($s.navItems) }
   }
   return $defaults
 }

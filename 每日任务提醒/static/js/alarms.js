@@ -1,0 +1,47 @@
+// ---------- 独立页：定时闹钟 ----------
+async function renderAlarmsPage(p){
+  await loadSettings();
+  const alarms=JSON.parse(JSON.stringify((state.settings&&state.settings.alarms)||[]));
+  $('#view').innerHTML='<div class="card" id="cardAlarm">'+
+    '<div class="hd">定时闹钟 <span class="badge">常驻进程检查</span></div>'+
+    planLinks('alarms')+
+    '<div class="bd">'+
+      '<p class="hint" style="margin-top:0">倒计时与每日定时可同时添加多条；由常驻提醒进程每 15 秒检查，倒计时到期后自动停用。受设置页「开启提醒功能」总开关控制。</p>'+
+      '<div class="form-line"><label><input type="radio" name="atype" value="countdown" checked> 倒计时</label><input type="number" id="aMin" value="10" min="1" max="1440"><span>分钟后</span></div>'+
+      '<div class="form-line"><label><input type="radio" name="atype" value="scheduled"> 每日定时</label><input type="text" id="aTime" placeholder="9:5 / 21:30 / 下午3点"></div>'+
+      '<div class="row"><button class="btn sm" id="aAdd">添加闹钟</button><button class="btn sm primary" id="aSave">保存闹钟</button></div>'+
+      '<table id="aTable"><thead><tr><th>类型</th><th>设置</th><th>到期时间</th><th>上次触发</th><th>启用</th><th></th></tr></thead><tbody></tbody></table>'+
+    '</div></div>';
+
+  function renderAlarms(){
+    const tb=$('#aTable tbody');
+    tb.innerHTML=alarms.length?alarms.map(function(a,i){
+      return '<tr><td>'+(a.type==='countdown'?'倒计时':'每日定时')+'</td><td>'+esc(a.value)+'</td><td>'+esc(a.deadline||'—')+'</td><td>'+esc(a.lastFiredDate||'—')+'</td>'+
+        '<td><input type="checkbox" class="a-en" data-i="'+i+'" '+(a.enabled?'checked':'')+'></td><td><button class="btn sm danger" data-adel="'+i+'">删</button></td></tr>';
+    }).join(''):'<tr><td colspan="6" class="empty">（暂无闹钟）</td></tr>';
+    $$('.a-en',tb).forEach(c=>c.onchange=()=>alarms[+c.dataset.i].enabled=c.checked);
+    $$('[data-adel]',tb).forEach(b=>b.onclick=()=>{alarms.splice(+b.dataset.adel,1);renderAlarms()});
+  }
+  renderAlarms();
+  $('#aAdd').onclick=()=>{
+    const type=$('input[name=atype]:checked').value;
+    const id=String(Date.now())+Math.random().toString(36).slice(2);
+    if(type==='countdown'){
+      const m=+$('#aMin').value||10;
+      const d=new Date(Date.now()+m*60000);
+      alarms.push({id,type,value:String(m),deadline:d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds()),lastFiredDate:'',enabled:true});
+    }else{
+      const t=normTime($('#aTime').value);
+      if(t===null){toast('时间无法识别');return;}
+      alarms.push({id,type,value:t,deadline:'',lastFiredDate:'',enabled:true});
+    }
+    renderAlarms();toast('已添加（点「保存闹钟」生效）');
+  };
+  $('#aSave').onclick=async()=>{
+    try{
+      const out=JSON.parse(JSON.stringify(state.settings||{}));
+      out.alarms=alarms;
+      await api('settings','POST',out);resetCache('settings');toast('闹钟已保存');
+    }catch(err){toast('保存失败：'+err.message)}
+  };
+}
