@@ -2,9 +2,8 @@
 async function renderLongTerm(p){
   await loadTasks(); await loadRecurring(); await loadSettings();
   $('#view').innerHTML='<div class="card" id="cardLong">'+
-    '<div class="hd">长期任务 <span class="badge">忙碌度排期</span></div>'+
+    '<div class="hd">长期任务</div>'+
     '<div class="bd">'+
-      '<p class="hint" style="margin-top:0">按各日期的忙碌程度排期：逐条选忙碌度最小的可用日期分配，分配后动态更新；生成任务为全天并排在列表末尾。</p>'+
       '<div class="form-line">'+
         '<input type="text" id="lContent" placeholder="任务内容" style="flex:1;min-width:180px">'+
         '<input type="text" id="lStart" placeholder="开始日期 12月10日 / 2026-12-10">'+
@@ -19,7 +18,6 @@ async function renderLongTerm(p){
         '<button class="btn sm" id="lDel">删除选中</button>'+
         '<button class="btn sm" id="lPlan">排期生成</button>'+
         '<button class="btn sm primary" id="lSave">保存规则</button></div>'+
-      '<p class="hint" style="margin:0 0 10px">日期支持汉字与中英文分隔符，缺少年份自动填当年；同一任务可重复分配到不同日期，数量即生成次数。</p>'+
       '<table id="lTable"><thead><tr><th>内容</th><th>起止日期</th><th>数量</th><th>重要度</th><th>星期</th><th>启用</th><th>最近排期</th></tr></thead><tbody></tbody></table>'+
     '</div></div>';
 

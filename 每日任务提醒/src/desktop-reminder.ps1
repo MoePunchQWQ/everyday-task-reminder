@@ -61,6 +61,7 @@ namespace DesktopReminder {
 function Get-Settings {
   $defaults = [pscustomobject]@{
     displayMode = 'html'; busyFactorA = 0.2; colorByImportance = $true; reminderEnabled = $true; alarms = @()
+    importanceColors = [pscustomobject]@{ high = '#E39B8E'; mid = '#D9BE8C'; low = '#93A694' }
   }
   if (Test-Path $SettingsFile) {
     try {
@@ -70,6 +71,13 @@ function Get-Settings {
       if ($null -ne $s.colorByImportance) { $defaults.colorByImportance = [bool]$s.colorByImportance }
       if ($null -ne $s.reminderEnabled) { $defaults.reminderEnabled = [bool]$s.reminderEnabled }
       if ($s.alarms) { $defaults.alarms = @($s.alarms) }
+      # 保留前端配置的字体颜色等字段，避免本脚本回写设置时丢失
+      if ($null -ne $s.importanceColors) {
+        $ic = $s.importanceColors
+        if ([string]$ic.high -match '^#[0-9a-fA-F]{6}$') { $defaults.importanceColors.high = [string]$ic.high }
+        if ([string]$ic.mid  -match '^#[0-9a-fA-F]{6}$') { $defaults.importanceColors.mid  = [string]$ic.mid }
+        if ([string]$ic.low  -match '^#[0-9a-fA-F]{6}$') { $defaults.importanceColors.low  = [string]$ic.low }
+      }
     } catch { }
   }
   return $defaults
@@ -80,17 +88,16 @@ function Set-Settings($settings) {
 }
 
 # 重要度文字色（统一在此定义，业务处不硬编码）
+# 与 HTML 版一致：5 档重要度合并为 3 档显示色 —— 红=十分重要紧急，琥珀=一般，灰=可以放弃
 $script:ImpUrgent = [System.Drawing.Color]::FromArgb(163, 43, 31)
-$script:ImpMedium = [System.Drawing.Color]::FromArgb(99, 56, 6)
-# 一般（c=0.5）使用绿色；不紧急不重要（c=0.25）使用默认文本色
-$script:ImpNormal = [System.Drawing.Color]::FromArgb(27, 94, 32)
+$script:ImpMedium = [System.Drawing.Color]::FromArgb(150, 100, 24)
+$script:ImpLow    = [System.Drawing.Color]::FromArgb(128, 126, 120)
 function Get-PopupImportanceColor($label, [bool]$enabled) {
   if (-not $enabled) { return [System.Drawing.Color]::FromArgb(44, 44, 42) }
   $c = Get-ImportanceCoefficient $label
-  if ($c -eq 1) { return $script:ImpUrgent }
-  if ($c -eq 0.75) { return $script:ImpMedium }
-  if ($c -eq 0.5) { return $script:ImpNormal }
-  return [System.Drawing.Color]::FromArgb(44, 44, 42)
+  if ($c -ge 1) { return $script:ImpUrgent }
+  if ($c -le 0.25) { return $script:ImpLow }
+  return $script:ImpMedium
 }
 
 function Get-State {

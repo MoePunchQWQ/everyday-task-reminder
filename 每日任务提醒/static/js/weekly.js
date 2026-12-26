@@ -3,9 +3,8 @@ async function renderWeekly(p){
   await loadRecurring(); await loadTasks();
   let date=p.get('date')||today();
   $('#view').innerHTML='<div class="card" id="cardWeekly">'+
-    '<div class="hd">每周循环任务 <span class="badge">自动创建</span></div>'+
+    '<div class="hd">每周循环任务</div>'+
     '<div class="bd">'+
-      '<p class="hint" style="margin-top:0">按指定星期自动生成任务；同一规则同一天只生成一次。常驻进程在对应星期自动创建。</p>'+
       '<div class="form-line">'+
         '<input type="text" id="wContent" placeholder="任务内容" style="flex:1;min-width:180px">'+
         '<input type="text" id="wStart" placeholder="开始 9:5">'+

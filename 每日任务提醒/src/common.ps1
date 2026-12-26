@@ -160,10 +160,16 @@ function ConvertTo-JsonError([string]$message) {
 }
 
 # ---------- 设置（settings.json）统一读写 ----------
+# 任务文字三档配色（高=十分重要紧急 / 中=一般 / 低=可以放弃），默认值需与前端 core.js 中 IMP_TIERS 保持一致
+function Get-DefaultImportanceColors {
+  return [pscustomobject]@{ high = '#E39B8E'; mid = '#D9BE8C'; low = '#93A694' }
+}
+
 function Get-DefaultSettings {
   return [pscustomobject]@{
     displayMode = 'html'; busyFactorA = 0.2; colorByImportance = $true; reminderEnabled = $true; alarms = @()
     navItems = @('reminder','tasks','weekly','longterm','alarms','ai','settings','log')
+    importanceColors = (Get-DefaultImportanceColors)
   }
 }
 
@@ -178,6 +184,13 @@ function Get-Settings {
     if ($s.displayMode -in @('popup','html')) { $defaults.displayMode = [string]$s.displayMode }
     if ($s.alarms) { $defaults.alarms = @($s.alarms) }
     if ($s.navItems) { $defaults.navItems = @($s.navItems) }
+    if ($null -ne $s.importanceColors) {
+      # 只接受 #RRGGBB，非法值回退默认色；保留该字段，避免桌面端保存设置时把前端配色抹掉
+      $ic = $s.importanceColors
+      if ([string]$ic.high -match '^#[0-9a-fA-F]{6}$') { $defaults.importanceColors.high = [string]$ic.high }
+      if ([string]$ic.mid  -match '^#[0-9a-fA-F]{6}$') { $defaults.importanceColors.mid  = [string]$ic.mid }
+      if ([string]$ic.low  -match '^#[0-9a-fA-F]{6}$') { $defaults.importanceColors.low  = [string]$ic.low }
+    }
   }
   return $defaults
 }

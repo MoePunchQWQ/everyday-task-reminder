@@ -483,11 +483,10 @@ async function renderAi(p){
   try{aiState.config=await api('ai/config')}catch(err){if(!aiState.config)aiState.config=null}
   const tabs=[['schedule','课表截图识别'],['text','文段解析'],['kw','关键词配置']];
   $('#view').innerHTML='<div class="card">'+
-    '<div class="hd">AI 识别 <span class="badge">课表截图 · DeepSeek V4.1 Flash</span></div>'+
+    '<div class="hd">AI 识别</div>'+
     '<div class="subtabs">'+tabs.map(t=>'<button class="subtab'+(t[0]===tab?' active':'')+'" data-ai-tab="'+t[0]+'">'+t[1]+'</button>').join('')+'</div>'+
     '<div class="bd" id="aiPanel"></div>'+
-    '<div class="ft"><a class="btn" href="#/tasks">返回任务管理</a><a class="btn" href="#/settings">设置</a>'+
-    '<span class="nav-note">默认 DeepSeek API + DeepSeek V4.1 Flash（deepseek-flash）· 配置保存在 %USERPROFILE%\\taskreminder\\ai-config.json</span></div></div>';
+    '<div class="ft"><span class="nav-note">默认 DeepSeek API + DeepSeek V4.1 Flash（deepseek-flash）· 配置保存在 %USERPROFILE%\\taskreminder\\ai-config.json</span></div></div>';
   $$('.subtab').forEach(b=>b.onclick=()=>{
     if(aiState.busy){toast('识别进行中，请稍候');return}
     location.hash='#/ai?tab='+b.dataset.aiTab;

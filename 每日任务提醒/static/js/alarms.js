@@ -3,9 +3,8 @@ async function renderAlarmsPage(p){
   await loadSettings();
   const alarms=JSON.parse(JSON.stringify((state.settings&&state.settings.alarms)||[]));
   $('#view').innerHTML='<div class="card" id="cardAlarm">'+
-    '<div class="hd">定时闹钟 <span class="badge">常驻进程检查</span></div>'+
+    '<div class="hd">定时闹钟</div>'+
     '<div class="bd">'+
-      '<p class="hint" style="margin-top:0">倒计时与每日定时可同时添加多条；由常驻提醒进程每 15 秒检查，倒计时到期后自动停用。受设置页「开启提醒功能」总开关控制。</p>'+
       '<div class="form-line"><label><input type="radio" name="atype" value="countdown" checked> 倒计时</label><input type="number" id="aMin" value="10" min="1" max="1440"><span>分钟后</span></div>'+
       '<div class="form-line"><label><input type="radio" name="atype" value="scheduled"> 每日定时</label><input type="text" id="aTime" placeholder="9:5 / 21:30 / 下午3点"></div>'+
       '<div class="row"><button class="btn sm" id="aAdd">添加闹钟</button><button class="btn sm primary" id="aSave">保存闹钟</button></div>'+

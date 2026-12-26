@@ -3,18 +3,21 @@ async function renderReminder(p){
   await loadTasks(); await loadSettings();
   const date=p.get('date')||today();
   const title=p.get('title')||('今日任务 · '+date);
-  const prompt=p.get('prompt')||'当日任务一览，按开始时间排序展示。';
+  const prompt=p.get('prompt')||'';
   const evening=p.get('evening')==='1';
   const tasks=getTasks(date);
-  const rows=tasks.length?sortTasks(tasks).map(t=>'<tr class="'+(t.done?'done':'')+'"><td><span class="'+impTextClass(t.importance)+'">'+esc(t.content)+'</span>'+(t.importance&&t.importance!=='一般'?'<span class="badge">'+esc(t.importance)+'</span>':'')+'</td><td>'+(t.allDay?'全天':esc(t.start))+'</td><td>'+(t.allDay?'—':esc(t.end))+'</td></tr>').join(''):'<tr><td class="empty" colspan="3">（暂无任务）</td></tr>';
+  const rows=tasks.length?sortTasks(tasks).map(t=>{
+    const bcls=impBadgeClass(t.importance);
+    return '<tr class="'+(t.done?'done':'')+'"><td><span class="'+impTextClass(t.importance)+'">'+esc(t.content)+'</span>'+(t.importance&&t.importance!=='一般'?'<span class="badge '+(bcls||'')+'">'+esc(t.importance)+'</span>':'')+'</td><td>'+(t.allDay?'全天':esc(t.start))+'</td><td>'+(t.allDay?'—':esc(t.end))+'</td></tr>';
+  }).join(''):'<tr><td class="empty" colspan="3">（暂无任务）</td></tr>';
   const target=encodeURIComponent(date);
   $('#view').innerHTML='<div class="card reminder '+(evening?'evening':'')+'">'+
     '<div class="hd">'+esc(title)+'</div>'+
     '<div class="bd">'+(prompt?'<p class="prompt">'+esc(prompt)+'</p>':'')+
       '<table><thead><tr><th>内容</th><th>开始时间</th><th>结束时间</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
     '<div class="ft"><a class="btn primary" href="#/tasks?date='+target+'">填写任务</a>'+
-      '<a class="btn" href="#/settings">设置</a><a class="btn" href="#/log">任务日志</a>'+
-      '<span class="nav-note">数据来自本地任务文件 · 各页面按钮可直接跳转</span></div></div>';
+      '<a class="btn" href="#/log">任务日志</a>'+
+      '<span class="nav-note">数据来自本地任务文件 · 可通过顶部导航切换页面</span></div></div>';
 }
 
 // ---------- 页面二：任务管理（当日任务；每周循环 / 长期任务 / 定时闹钟各自独立成页） ----------
@@ -22,11 +25,10 @@ async function renderTasks(p){
   await loadTasks(); await loadSettings();
   const date=p.get('date')||today();
   $('#view').innerHTML='<div class="card">'+
-    '<div class="hd">任务管理 <span class="badge">'+esc(date)+'</span></div>'+
+    '<div class="hd">任务管理</div>'+
     '<div class="bd">'+
       '<div class="row"><label>日期</label><input type="date" id="tDate" value="'+esc(date)+'">'+
-        '<button class="btn sm" id="btnPrev">前一天</button><button class="btn sm" id="btnNext">后一天</button>'+
-        '<a class="btn sm" href="#/reminder?date='+encodeURIComponent(date)+'">返回提醒</a></div>'+
+        '<button class="btn sm" id="btnPrev">前一天</button><button class="btn sm" id="btnNext">后一天</button></div>'+
       '<table id="tTable"><thead><tr><th style="width:34%">内容</th><th>开始</th><th>结束</th><th>全天</th><th>重要度</th><th>完成 / 操作</th></tr></thead><tbody></tbody></table>'+
       '<div class="form-line" style="margin-top:16px">'+
         '<input type="text" id="tContent" placeholder="任务内容" style="flex:1;min-width:180px">'+
@@ -36,12 +38,11 @@ async function renderTasks(p){
         '<select id="tImportance">'+importanceOptions()+'</select>'+
         '<button class="btn primary" id="btnAdd">添加</button></div>'+
       '<div class="row" style="margin-top:14px">'+
-        '<button class="btn primary" id="btnSave">保存</button>'+
+        '<button class="btn primary" id="btnSave">保存任务</button>'+
         '<button class="btn" id="btnBulk">一键完成</button>'+
         '<button class="btn" id="btnClear">清空已完成</button>'+
-        '<a class="btn" href="#/log">任务日志</a><a class="btn" href="#/settings">设置</a></div>'+
+        '<a class="btn" href="#/log">任务日志</a></div>'+
       '<div id="clearBox"></div>'+
-      '<p class="hint">时间支持 9:5 / 09：05 / 早上9:10 / 下午3点半 / 晚上8点30分，自动转为 HH:mm。改动后点「保存」写入本地文件。</p>'+
     '</div></div>';
 
   function renderTable(){

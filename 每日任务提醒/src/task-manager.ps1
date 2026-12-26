@@ -291,17 +291,16 @@ $script:ThemeText      = [System.Drawing.Color]::FromArgb(44, 44, 42)
 $script:ThemeMuted     = [System.Drawing.Color]::FromArgb(95, 94, 90)
 $script:ThemeHeaderBg  = [System.Drawing.Color]::FromArgb(250, 251, 252)
 # 重要度文字色（沿用主题色变量，禁止在业务代码中硬编码颜色）
+# 与 HTML 版一致：5 档重要度合并为 3 档显示色 —— 红=十分重要紧急，琥珀=一般，灰=可以放弃
 $script:ImpUrgent = [System.Drawing.Color]::FromArgb(163, 43, 31)
-$script:ImpMedium = [System.Drawing.Color]::FromArgb(99, 56, 6)
-# 一般（c=0.5）使用绿色；不紧急不重要（c=0.25）使用默认文本色
-$script:ImpNormal = [System.Drawing.Color]::FromArgb(27, 94, 32)
+$script:ImpMedium = [System.Drawing.Color]::FromArgb(150, 100, 24)
+$script:ImpLow    = [System.Drawing.Color]::FromArgb(128, 126, 120)
 function Get-ImportanceColor($label, [bool]$enabled) {
   if (-not $enabled) { return $script:ThemeText }
   $c = Get-ImportanceCoefficient $label
-  if ($c -eq 1) { return $script:ImpUrgent }
-  if ($c -eq 0.75) { return $script:ImpMedium }
-  if ($c -eq 0.5) { return $script:ImpNormal }
-  return $script:ThemeText
+  if ($c -ge 1) { return $script:ImpUrgent }
+  if ($c -le 0.25) { return $script:ImpLow }
+  return $script:ImpMedium
 }
 
 $form = New-Object System.Windows.Forms.Form

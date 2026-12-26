@@ -68,7 +68,7 @@ function applyNav(){
 }
 const state={tasks:null,settings:null,log:null,recurring:null};
 async function loadTasks(){if(!state.tasks)state.tasks=await api('tasks')}
-async function loadSettings(){if(!state.settings)state.settings=await api('settings')}
+async function loadSettings(){if(!state.settings)state.settings=await api('settings');applyImportanceColors()}
 async function loadLog(){if(!state.log)state.log=await api('log')}
 async function loadRecurring(){if(!state.recurring)state.recurring=await api('recurring')}
 function resetCache(key){state[key]=null}
@@ -83,11 +83,86 @@ function importanceOptions(selected){
   return IMPORTANCES.map(x=>'<option value="'+x[0]+'"'+(x[0]===(selected||'一般')?' selected':'')+'>'+x[0]+'</option>').join('');
 }
 function impCoef(label){const hit=IMPORTANCES.find(x=>x[0]===label);return hit?hit[1]:0.5}
-function impClass(c){return c===1?'imp-1':(c===0.75?'imp-075':(c===0.5?'imp-05':'imp-025'))}
+// ---------- 任务文字颜色：5 档重要度，同一色系按深浅区分 ----------
+// 五种重要度从高到低依次变淡：第 1 档最浓最醒目，第 5 档最淡最弱化。
+// 用户只选色系（色系基色），5 档深浅由程序自动生成；排期与加权仍用 impCoef 的原权重。
+const IMP_LEVELS=[
+  {n:1,label:'紧急重要',   desc:'第 1 档 · 最浓'},
+  {n:2,label:'紧急不重要', desc:'第 2 档 · 较浓'},
+  {n:3,label:'不紧急重要', desc:'第 3 档 · 中等'},
+  {n:4,label:'一般',       desc:'第 4 档 · 较淡'},
+  {n:5,label:'不紧急不重要',desc:'第 5 档 · 最淡'}
+];
+const IMP_PALETTES=[
+  {id:'cinnabar',name:'朱砂',base:'#DE7A63'},
+  {id:'amber',   name:'琥珀',base:'#D9A84E'},
+  {id:'jade',    name:'松绿',base:'#7DB98D'},
+  {id:'slate',   name:'黛蓝',base:'#7FA3D4'},
+  {id:'violet',  name:'藕紫',base:'#B08CD4'},
+  {id:'celadon', name:'青瓷',base:'#6DBDB8'}
+];
+const DEFAULT_IMP_PALETTE=IMP_PALETTES[0];
+function isHexColor(v){return /^#[0-9a-fA-F]{6}$/.test(String(v||''))}
+function impPalette(){
+  const raw=(state.settings&&state.settings.importancePalette)||{};
+  const base=isHexColor(raw.base)?raw.base.toUpperCase():DEFAULT_IMP_PALETTE.base;
+  const hit=IMP_PALETTES.find(p=>p.base.toUpperCase()===base);
+  return {id:hit?hit.id:'custom',name:hit?hit.name:'自定义',base};
+}
+function hexToHsl(hex){
+  const n=parseInt(hex.slice(1),16),r=((n>>16)&255)/255,g=((n>>8)&255)/255,b=(n&255)/255;
+  const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn,l=(mx+mn)/2;
+  let h=0,s=0;
+  if(d){s=l>0.5?d/(2-mx-mn):d/(mx+mn);h=mx===r?((g-b)/d+(g<b?6:0)):mx===g?((b-r)/d+2):((r-g)/d+4);h/=6}
+  return [h*360,s,l];
+}
+function hslToRgb(h,s,l){
+  h=((h%360)+360)%360/360;
+  const q=l<0.5?l*(1+s):l+s-l*s,p=2*l-q;
+  const f=t=>{t=(t+1)%1;return t<1/6?p+(q-p)*6*t:t<1/2?q:t<2/3?p+(q-p)*(2/3-t)*6:p};
+  return [Math.round(f(h+1/3)*255),Math.round(f(h)*255),Math.round(f(h-1/3)*255)];
+}
+// 深浅档位参数：饱和度递减 + 明度微升 + 透明度递减，在深色纸纹上呈现「浓→淡→弱化」的层次
+const IMP_SHADE_STOPS=[
+  {s:1.00,l:0.000,a:1.00},
+  {s:0.86,l:0.020,a:0.94},
+  {s:0.72,l:0.045,a:0.86},
+  {s:0.58,l:0.075,a:0.76},
+  {s:0.44,l:0.110,a:0.66}
+];
+// 由色系基色生成 5 档颜色：[{rgb:[r,g,b],rgba:'rgba(...)',solid:'#RRGGBB'}, ...]
+function impRamp(baseHex){
+  const [h,s,l]=hexToHsl(isHexColor(baseHex)?baseHex:DEFAULT_IMP_PALETTE.base);
+  const s0=Math.max(0.15,Math.min(0.92,s));
+  const l0=Math.max(0.56,Math.min(0.72,l));
+  const hx=v=>('0'+v.toString(16)).slice(-2);
+  return IMP_SHADE_STOPS.map(st=>{
+    const rgb=hslToRgb(h,s0*st.s,Math.max(0,Math.min(0.9,l0+st.l)));
+    return {rgb,rgba:'rgba('+rgb.join(',')+','+st.a+')',solid:'#'+rgb.map(hx).join('').toUpperCase()};
+  });
+}
+function impLevelNumber(label){
+  const hit=IMP_LEVELS.find(x=>x.label===(label||'一般'));
+  return hit?hit.n:4;
+}
+// 把 5 档颜色写入 :root 的 --imp-1..5 与标签底色变量；不传参时读取已保存色系
+function applyImportanceColors(baseHex){
+  const base=isHexColor(baseHex)?baseHex.toUpperCase():impPalette().base;
+  const ramp=impRamp(base),st=document.documentElement.style;
+  ramp.forEach((c,i)=>{
+    st.setProperty('--imp-'+(i+1),c.rgba);
+    st.setProperty('--imp-'+(i+1)+'-bg','rgba('+c.rgb.join(',')+',0.16)');
+  });
+}
+// 仅拿到权重时的兜底映射（0.75 两档按第 2 档处理）
+function impClass(c){return 'imp-'+(c>=1?1:(c>=0.75?2:(c>=0.5?4:5)))}
+function impBadgeClass(label){
+  if(state.settings&&state.settings.colorByImportance===false)return '';
+  return 'imp-'+impLevelNumber(label);
+}
 function impTextClass(label){
-  if(!state.settings||state.settings.colorByImportance===false)return '';
-  const c=impCoef(label||'一般');
-  return c===1?'imp-text-1':(c===0.75?'imp-text-075':(c===0.5?'imp-text-05':'imp-text-025'));
+  if(state.settings&&state.settings.colorByImportance===false)return '';
+  return 'imp-text-'+impLevelNumber(label);
 }
 
 // ---------- 时间规范化：与桌面版规则一致 ----------
