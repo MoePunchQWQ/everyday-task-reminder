@@ -51,8 +51,8 @@ const NAV_ITEMS=[
   {key:'longterm', label:'长期任务', group:'计划规则'},
   {key:'alarms',   label:'定时闹钟', group:'计划规则'},
   {key:'ai',       label:'AI 识别',  group:'辅助工具'},
-  {key:'settings', label:'设置',     group:'辅助工具', fixed:true},
-  {key:'log',      label:'任务日志', group:'辅助工具'}
+  {key:'log',      label:'任务日志', group:'辅助工具'},
+  {key:'settings', label:'设置',     group:'辅助工具', fixed:true}
 ];
 const NAV_GROUPS=['日常操作','计划规则','辅助工具'];
 const DEFAULT_NAV_ITEMS=NAV_ITEMS.map(x=>x.key);
@@ -89,7 +89,7 @@ function weekdayText(nums){
 }
 const IMPORTANCES=[['紧急重要',1],['紧急不重要',0.75],['不紧急重要',0.75],['一般',0.5],['不紧急不重要',0.25]];
 function importanceOptions(selected){
-  return IMPORTANCES.map(x=>'<option value="'+x[0]+'"'+(x[0]===(selected||'一般')?' selected':'')+'>'+x[0]+'（c='+x[1]+'）</option>').join('');
+  return IMPORTANCES.map(x=>'<option value="'+x[0]+'"'+(x[0]===(selected||'一般')?' selected':'')+'>'+x[0]+'</option>').join('');
 }
 function impCoef(label){const hit=IMPORTANCES.find(x=>x[0]===label);return hit?hit[1]:0.5}
 function impClass(c){return c===1?'imp-1':(c===0.75?'imp-075':(c===0.5?'imp-05':'imp-025'))}

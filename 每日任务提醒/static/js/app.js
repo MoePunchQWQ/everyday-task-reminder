@@ -7,9 +7,10 @@ async function route(){
   const p=new URLSearchParams(parts[1]||'');
   try{ await loadSettings(); applyNav(); }catch(e){}
   $$('#nav a').forEach(a=>a.classList.toggle('active',a.dataset.v===name));
-  // guide=1：权限向导选择「开始演示」时自动进入演示
-  // Guide 用 const 声明在本函数之后，首屏路由时处于 TDZ，typeof 也会抛错；用 try 包裹兼容。
-  try{ if(p.get('guide')==='1' && typeof Guide!=='undefined' && !Guide.active){ setTimeout(()=>Guide.start(),400); } }catch(e){}
+  // 设置页不提供使用指引
+  document.getElementById('btnPageGuide').hidden=(name==='settings');
+  // guide=1：首次运行向导选择「开始指引」时自动弹出当前页指引
+  try{ if(p.get('guide')==='1' && !PageGuide.active){ setTimeout(()=>PageGuide.open(),400); } }catch(e){}
   const fn=ROUTES[name]||renderReminder;
   fn(p).catch(err=>{
     $('#view').innerHTML='<div class="card"><div class="bd"><p style="color:#A32B1F">加载失败：'+esc(err.message)+'</p>'+

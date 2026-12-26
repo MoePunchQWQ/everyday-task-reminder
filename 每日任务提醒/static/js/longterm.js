@@ -5,7 +5,7 @@ async function renderLongTerm(p){
     '<div class="hd">长期任务 <span class="badge">忙碌度排期</span></div>'+
     planLinks('longterm')+
     '<div class="bd">'+
-      '<p class="hint" style="margin-top:0">I = N×a + Σ(T_i×c_i)，a 默认 0.2。逐条选忙碌度最小的可用日期分配，分配后动态更新；生成任务为全天并排在列表末尾。</p>'+
+      '<p class="hint" style="margin-top:0">按各日期的忙碌程度排期：逐条选忙碌度最小的可用日期分配，分配后动态更新；生成任务为全天并排在列表末尾。</p>'+
       '<div class="form-line">'+
         '<input type="text" id="lContent" placeholder="任务内容" style="flex:1;min-width:180px">'+
         '<input type="text" id="lStart" placeholder="开始日期 12月10日 / 2026-12-10">'+

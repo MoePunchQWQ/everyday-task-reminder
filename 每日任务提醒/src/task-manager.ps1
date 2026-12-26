@@ -631,7 +631,7 @@ $script:InitializeRuleTabs = {
   $tabLong = New-Object System.Windows.Forms.TabPage('长期任务')
   [void]$tabs.TabPages.Add($tabLong)
   $lblLongTip = New-Object System.Windows.Forms.Label
-  $lblLongTip.Text = 'I = N×a + Σ(T_i×c_i)（a 默认 0.2）。逐条选取忙碌度最小的可用日期分配；生成任务标记为全天，排在任务列表末尾。'
+  $lblLongTip.Text = '按各日期的忙碌程度排期：逐条选取忙碌度最小的可用日期分配；生成任务标记为全天，排在任务列表末尾。'
   $lblLongTip.Location = New-Object System.Drawing.Point(16, 10); $lblLongTip.AutoSize = $true
   $lblLongTip.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblLongTip.ForeColor = $script:ThemeMuted
   $tabLong.Controls.Add($lblLongTip)
@@ -768,7 +768,7 @@ $script:InitializeRuleTabs = {
   [void]$dgvLong.Columns.Add('count', '数量(剩/总)')
   [void]$dgvLong.Columns.Add('countNum', 'countNum')
   [void]$dgvLong.Columns.Add('importance', '重要度')
-  [void]$dgvLong.Columns.Add('c', '系数c')
+  [void]$dgvLong.Columns.Add('c', '重要度权重')
   [void]$dgvLong.Columns.Add('days', '允许星期')
   [void]$dgvLong.Columns.Add('dayMode', 'dayMode')
   [void]$dgvLong.Columns.Add('weekdaysRaw', 'weekdaysRaw')
@@ -777,6 +777,7 @@ $script:InitializeRuleTabs = {
   [void]$dgvLong.Columns.Add($ltEn)
   [void]$dgvLong.Columns.Add('lastScheduledDate', '最近排期')
   $dgvLong.Columns['id'].Visible = $false
+  $dgvLong.Columns['c'].Visible = $false
   $dgvLong.Columns['countNum'].Visible = $false
   $dgvLong.Columns['dayMode'].Visible = $false
   $dgvLong.Columns['weekdaysRaw'].Visible = $false
@@ -991,7 +992,8 @@ $script:InitializeRuleTabs = {
   $dgvAiKw.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
   [void]$dgvAiKw.Columns.Add('keyword', '关键词')
   [void]$dgvAiKw.Columns.Add('importance', '重要度')
-  [void]$dgvAiKw.Columns.Add('c', '系数c')
+  [void]$dgvAiKw.Columns.Add('c', '重要度权重')
+  $dgvAiKw.Columns['c'].Visible = $false
   $dgvAiKw.Columns['keyword'].Width = 170; $dgvAiKw.Columns['importance'].Width = 120; $dgvAiKw.Columns['c'].Width = 60
   foreach ($c in $dgvAiKw.Columns) { $c.SortMode = 'NotSortable' }
   $tabAi.Controls.Add($dgvAiKw)
@@ -1014,7 +1016,7 @@ $script:InitializeRuleTabs = {
   $btnAiParse.Add_Click({
     try {
       $aiResult = Invoke-AiParseText -Text $txtAiText.Text -FallbackDate $script:dtp.Value.ToString('yyyy-MM-dd')
-      $lblAiPreview.Text = "摘要：$($aiResult.summary)`r`n关键词：$($aiResult.keywords -join '、')`r`n日期：$($aiResult.date)`r`n时间：$($aiResult.start) - $($aiResult.end)`r`n重要度：$($aiResult.importance) (c=$($aiResult.c))"
+      $lblAiPreview.Text = "摘要：$($aiResult.summary)`r`n关键词：$($aiResult.keywords -join '、')`r`n日期：$($aiResult.date)`r`n时间：$($aiResult.start) - $($aiResult.end)`r`n重要度：$($aiResult.importance)"
     } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '错误') }
   })
   $btnAiCreate.Add_Click({
@@ -1426,33 +1428,9 @@ function Open-SettingsDialog {
   [void]$tabs.TabPages.Add($tabPopup)
 
   $cur = Get-Settings
-  $nuds = @{}
-  $defs = @(
-    @{ key='popupWidth'; label='弹窗宽度'; x=20; y=24; min=320; max=900 },
-    @{ key='popupHeaderHeight'; label='标题栏高'; x=170; y=24; min=32; max=100 },
-    @{ key='popupFooterHeight'; label='按钮栏高'; x=320; y=24; min=44; max=100 },
-    @{ key='popupRowHeight'; label='任务行高'; x=470; y=24; min=20; max=60 },
-    @{ key='popupPadding'; label='内边距'; x=620; y=24; min=8; max=40 },
-    @{ key='popupMinHeight'; label='最小高度'; x=20; y=84; min=140; max=400 },
-    @{ key='popupMaxHeight'; label='最大高度'; x=170; y=84; min=200; max=1000 }
-  )
-  foreach ($d in $defs) {
-    $lab = New-Object System.Windows.Forms.Label
-    $lab.Text = $d.label; $lab.Location = New-Object System.Drawing.Point($d.x, ($d.y - 18))
-    $lab.AutoSize = $true; $lab.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
-    $tabPopup.Controls.Add($lab)
-    $nud = New-Object System.Windows.Forms.NumericUpDown
-    $nud.Minimum = $d.min; $nud.Maximum = $d.max; $nud.DecimalPlaces = 0
-    $nud.Value = [Math]::Min($d.max, [Math]::Max($d.min, [int]$cur.$($d.key)))
-    $nud.Location = New-Object System.Drawing.Point($d.x, $d.y)
-    $nud.Size = New-Object System.Drawing.Size(130, 28)
-    $nud.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
-    $tabPopup.Controls.Add($nud)
-    $nuds[$d.key] = $nud
-  }
 
   $lblA = New-Object System.Windows.Forms.Label
-  $lblA.Text = '忙碌度系数 a（长期任务排期）'; $lblA.Location = New-Object System.Drawing.Point(20, 122)
+  $lblA.Text = '忙碌度权重（长期任务排期）'; $lblA.Location = New-Object System.Drawing.Point(20, 24)
   $lblA.AutoSize = $true; $lblA.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
   $tabPopup.Controls.Add($lblA)
   $nudA = New-Object System.Windows.Forms.NumericUpDown
@@ -1460,12 +1438,12 @@ function Open-SettingsDialog {
   $av = [double]$cur.busyFactorA
   if ($av -lt 0 -or $av -gt 1) { $av = 0.2 }
   $nudA.Value = [decimal]$av
-  $nudA.Location = New-Object System.Drawing.Point(200, 118); $nudA.Size = New-Object System.Drawing.Size(90, 28)
+  $nudA.Location = New-Object System.Drawing.Point(200, 20); $nudA.Size = New-Object System.Drawing.Size(90, 28)
   $nudA.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
   $tabPopup.Controls.Add($nudA)
   $chkColor = New-Object System.Windows.Forms.CheckBox
   $chkColor.Text = '任务重要度标色（内容文字按重要度着色）'
-  $chkColor.Location = New-Object System.Drawing.Point(310, 120)
+  $chkColor.Location = New-Object System.Drawing.Point(310, 22)
   $chkColor.AutoSize = $true
   $chkColor.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
   $chkColor.Checked = [bool]$cur.colorByImportance
@@ -1473,7 +1451,7 @@ function Open-SettingsDialog {
 
   $grpMode = New-Object System.Windows.Forms.GroupBox
   $grpMode.Text = '提醒形式'
-  $grpMode.Location = New-Object System.Drawing.Point(20, 154)
+  $grpMode.Location = New-Object System.Drawing.Point(20, 64)
   $grpMode.Size = New-Object System.Drawing.Size(710, 110)
   $grpMode.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
   $tabPopup.Controls.Add($grpMode)
@@ -1491,7 +1469,7 @@ function Open-SettingsDialog {
   # 提醒总开关：关闭后常驻进程不再弹早间/23:00/闹钟提醒（循环生成与长期排期照常）
   $grpReminder = New-Object System.Windows.Forms.GroupBox
   $grpReminder.Text = '提醒开关'
-  $grpReminder.Location = New-Object System.Drawing.Point(20, 274)
+  $grpReminder.Location = New-Object System.Drawing.Point(20, 190)
   $grpReminder.Size = New-Object System.Drawing.Size(710, 96)
   $grpReminder.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
   $tabPopup.Controls.Add($grpReminder)
@@ -1527,7 +1505,6 @@ function Open-SettingsDialog {
   if ($dlg.ShowDialog() -ne 'OK') { return }
 
   $out = Get-Settings
-  foreach ($k in $nuds.Keys) { $out.$k = [int]$nuds[$k].Value }
   $out.busyFactorA = [double]$nudA.Value
   $out.colorByImportance = [bool]$chkColor.Checked
   $out.reminderEnabled = [bool]$chkReminder.Checked

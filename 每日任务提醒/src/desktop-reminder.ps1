@@ -60,16 +60,11 @@ namespace DesktopReminder {
 
 function Get-Settings {
   $defaults = [pscustomobject]@{
-    popupWidth = 430; popupHeaderHeight = 44; popupFooterHeight = 52
-    popupRowHeight = 26; popupPadding = 16; popupMinHeight = 180; popupMaxHeight = 560
     displayMode = 'html'; busyFactorA = 0.2; colorByImportance = $true; reminderEnabled = $true; alarms = @()
   }
   if (Test-Path $SettingsFile) {
     try {
       $s = Get-Content -Raw -Encoding UTF8 $SettingsFile | ConvertFrom-Json
-      foreach ($p in @('popupWidth','popupHeaderHeight','popupFooterHeight','popupRowHeight','popupPadding','popupMinHeight','popupMaxHeight')) {
-        if ($null -ne $s.$p) { $defaults.$p = [int]$s.$p }
-      }
       if ($s.displayMode -in @('popup','html')) { $defaults.displayMode = [string]$s.displayMode }
       if ($null -ne $s.busyFactorA) { $defaults.busyFactorA = [double]$s.busyFactorA }
       if ($null -ne $s.colorByImportance) { $defaults.colorByImportance = [bool]$s.colorByImportance }
@@ -143,13 +138,14 @@ function Show-Popup {
 
   $cfg = Get-Settings
   $useColor = [bool]$cfg.colorByImportance
-  $width  = [Math]::Max(320, [int]$cfg.popupWidth)
-  $headerH = [Math]::Max(32, [int]$cfg.popupHeaderHeight)
-  $footerH = [Math]::Max(44, [int]$cfg.popupFooterHeight)
-  $rowH    = [Math]::Max(20, [int]$cfg.popupRowHeight)
-  $padding = [Math]::Max(8, [int]$cfg.popupPadding)
-  $minH    = [Math]::Max(140, [int]$cfg.popupMinHeight)
-  $maxH    = [Math]::Max($minH, [int]$cfg.popupMaxHeight)
+  # 弹窗尺寸为内置固定值，不再由设置项修改
+  $width   = 430
+  $headerH = 44
+  $footerH = 52
+  $rowH    = 26
+  $padding = 16
+  $minH    = 180
+  $maxH    = 560
 
   $taskList = @($Tasks)
   $promptH = if ($Prompt) { 24 } else { 0 }

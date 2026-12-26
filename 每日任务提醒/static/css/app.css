@@ -83,27 +83,24 @@ textarea{font-family:inherit;font-size:13px;padding:8px 10px;border:1px solid #C
   .quick-links{background:#1E2124;border-color:#3C3C3C}
   .quick-links .ql.cur{background:#1E2124;border-color:#3C3C3C}
 }
-/* ===== 使用说明演示 · 引导层 ===== */
-#gSpot{position:fixed;z-index:9998;border:3px solid var(--blue);border-radius:10px;box-shadow:0 0 0 9999px rgba(0,0,0,.55),0 0 22px rgba(12,68,124,.45);pointer-events:none;display:none;transition:all .25s ease}
-#gTip{position:fixed;z-index:10000;width:360px;background:#fff;border:1px solid var(--blueLine);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.28);padding:16px 18px;display:none}
-#gTip .step{font-size:12px;color:var(--blue);font-weight:bold;letter-spacing:.5px}
-#gTip h3{margin:6px 0 8px;font-size:16px;color:var(--text)}
-#gTip p{margin:0;color:var(--muted);font-size:13px;line-height:1.75}
-#gTip .guide{margin-top:12px;background:var(--blueBg);border-left:3px solid var(--blue);border-radius:6px;padding:9px 11px;font-size:12px;color:var(--blue);line-height:1.6}
-#gBar{position:fixed;z-index:10001;left:50%;bottom:24px;transform:translateX(-50%);background:#fff;border:1px solid var(--line);border-radius:999px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:9px 14px;display:none;align-items:center;gap:12px}
-#gBar button{border:1px solid #CDCDCD;background:#fff;border-radius:999px;padding:7px 16px;font-size:13px;font-family:inherit;cursor:pointer;color:#444}
-#gBar button.primary{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:bold}
-#gBar button:disabled{opacity:.45;cursor:not-allowed}
-#gDots{display:flex;gap:5px}
-#gDots i{width:7px;height:7px;border-radius:50%;background:#D5D5D5;display:block}
-#gDots i.on{background:var(--blue);transform:scale(1.25)}
-#gCnt{font-size:12px;color:var(--muted);min-width:52px;text-align:center}
-#gBanner{position:fixed;top:0;left:0;right:0;z-index:10002;background:var(--amberBg);color:var(--amber);border-bottom:1px solid #FAC775;font-size:12px;padding:7px 16px;text-align:center;display:none}
+/* ===== 每页使用指引 ===== */
+.guide-btn{margin-left:auto;flex-shrink:0;background:var(--blueBg);color:var(--blue);border:1px solid var(--blueLine);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:bold;font-family:inherit;cursor:pointer;white-space:nowrap}
+.guide-btn:hover{background:#D6E8F8}
+#pageGuideMask{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.35)}
+#pageGuideBox{position:fixed;top:66px;right:24px;width:390px;max-width:calc(100vw - 32px);max-height:calc(100vh - 90px);overflow-y:auto;background:#fff;border:1px solid var(--blueLine);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.28)}
+.pg-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;border-bottom:1px solid var(--blueLine);background:var(--blueBg)}
+.pg-hd h3{margin:0;font-size:15px;color:var(--blue)}
+.pg-hd button{border:none;background:transparent;font-size:20px;line-height:1;color:var(--muted);cursor:pointer;padding:0 4px}
+.pg-hd button:hover{color:var(--text)}
+.pg-bd{padding:14px 18px;font-size:13px;line-height:1.8;color:var(--text)}
+.pg-bd p{margin:0 0 10px}
+.pg-bd p:last-child{margin-bottom:0}
+.pg-ft{padding:10px 16px;border-top:1px solid var(--line);text-align:right;background:#FCFCFC}
+@media(max-width:640px){#pageGuideBox{top:56px;right:16px}}
 @media(prefers-color-scheme:dark){
-  #gTip{background:#1E2124;border-color:#2F5C82}
-  #gBar{background:#1E2124;border-color:#3C3C3C}
-  #gBar button{background:#25282B;color:var(--text);border-color:#4A4A4A}
-  #gBar button.primary{background:var(--blue);color:#fff}
+  .guide-btn:hover{background:#1F4467}
+  #pageGuideBox,.pg-ft{background:#1E2124;border-color:#3C3C3C}
+  .pg-hd{background:var(--blueBg);border-bottom-color:var(--blueLine)}
 }
 /* ===== AI 课表截图识别 ===== */
 :root{--cc1-bg:#E6F1FB;--cc1-line:#378ADD;--cc2-bg:#E8F5E9;--cc2-line:#43A047;--cc3-bg:#FAEEDA;--cc3-line:#D98B1F;--cc4-bg:#F3E8FB;--cc4-line:#8E5BB5;--cc5-bg:#FDE8E8;--cc5-line:#D25C5C;--cc6-bg:#E4F4F4;--cc6-line:#2A9D8F}

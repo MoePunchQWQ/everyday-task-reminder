@@ -162,8 +162,6 @@ function ConvertTo-JsonError([string]$message) {
 # ---------- 设置（settings.json）统一读写 ----------
 function Get-DefaultSettings {
   return [pscustomobject]@{
-    popupWidth = 430; popupHeaderHeight = 44; popupFooterHeight = 52
-    popupRowHeight = 26; popupPadding = 16; popupMinHeight = 180; popupMaxHeight = 560
     displayMode = 'html'; busyFactorA = 0.2; colorByImportance = $true; reminderEnabled = $true; alarms = @()
     navItems = @('reminder','tasks','weekly','longterm','alarms','ai','settings','log')
   }
@@ -174,9 +172,6 @@ function Get-Settings {
   $path = Get-DataFile 'settings.json'
   $s = Read-JsonObject $path $null
   if ($null -ne $s) {
-    foreach ($p in @('popupWidth','popupHeaderHeight','popupFooterHeight','popupRowHeight','popupPadding','popupMinHeight','popupMaxHeight')) {
-      if ($null -ne $s.$p) { $defaults.$p = [int]$s.$p }
-    }
     if ($null -ne $s.busyFactorA) { $defaults.busyFactorA = [double]$s.busyFactorA }
     if ($null -ne $s.colorByImportance) { $defaults.colorByImportance = [bool]$s.colorByImportance }
     if ($null -ne $s.reminderEnabled) { $defaults.reminderEnabled = [bool]$s.reminderEnabled }

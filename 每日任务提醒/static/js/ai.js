@@ -416,7 +416,7 @@ function aiRenderTextPanel(){
       result=await api('ai/parse','POST',{text:$('#aiText').value,date:$('#aiDate').value});
       $('#aiPreview').innerHTML='<b>摘要：</b>'+esc(result.summary)+'<br><b>关键词：</b>'+esc((result.keywords||[]).join('、')||'（未命中）')+
         '<br><b>时间：</b>'+esc(result.date||'—')+' '+esc(result.start||'')+' - '+esc(result.end||'')+
-        '<br><b>重要度：</b>'+esc(result.importance)+'（c='+result.c+'）'+(result.c===0.5?'　<span class="badge">默认「一般」</span>':'');
+        '<br><b>重要度：</b>'+esc(result.importance)+(result.c===0.5?'　<span class="badge">默认「一般」</span>':'');
     }catch(err){toast('解析失败：'+err.message)}
   };
   $('#aiCreate').onclick=async()=>{
@@ -441,15 +441,15 @@ function aiRenderKwPanel(){
       '<div class="form-line"><input type="text" id="kwText" placeholder="关键词，如：考试"><select id="kwImportance">'+importanceOptions()+'</select>'+
         '<button class="btn sm" id="kwAdd">添加</button><button class="btn sm danger" id="kwDel">删除选中</button>'+
         '<button class="btn sm primary" id="kwSave">保存关键词</button></div>'+
-      '<table id="kwTable"><thead><tr><th>关键词</th><th>重要度</th><th>系数 c</th></tr></thead><tbody></tbody></table>'+
+      '<table id="kwTable"><thead><tr><th>关键词</th><th>重要度</th></tr></thead><tbody></tbody></table>'+
       '<p class="hint">点选表格行后可「删除选中」；修改后点「保存关键词」写入。</p></fieldset>';
   function renderKw(){
     const list=(state.recurring&&state.recurring.aiKeywords)||[];
     const tb=$('#kwTable tbody');
     tb.innerHTML=list.length?list.map((k,i)=>{
       const c=impCoef(k.importance||'一般');
-      return '<tr data-i="'+i+'"><td>'+esc(k.keyword)+'</td><td><span class="badge '+impClass(c)+'">'+esc(k.importance||'一般')+'</span></td><td>'+c+'</td></tr>';
-    }).join(''):'<tr><td colspan="3" class="empty">（暂无关键词）</td></tr>';
+      return '<tr data-i="'+i+'"><td>'+esc(k.keyword)+'</td><td><span class="badge '+impClass(c)+'">'+esc(k.importance||'一般')+'</span></td></tr>';
+    }).join(''):'<tr><td colspan="2" class="empty">（暂无关键词）</td></tr>';
     $$('#kwTable tbody tr',tb).forEach(tr=>tr.onclick=()=>{
       $$('#kwTable tbody tr',tb).forEach(x=>x.classList.remove('sel-row'));tr.classList.add('sel-row');
     });

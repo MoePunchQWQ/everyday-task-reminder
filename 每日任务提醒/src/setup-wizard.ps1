@@ -99,18 +99,18 @@ function Render {
     Add-Choice '否，不设置' '之后可手动运行或设置中开启' $false { $script:ans.autostart = $false; $script:step = 3; Render }
     $btnNext.Enabled = $false
   } elseif ($step -eq 3) {
-    $title.Text = '③ 是否开始使用说明演示？'
-    $body.Text = '权限申请已完成。演示将依次介绍任务提醒、任务管理、AI 识别、设置、任务日志等模块的功能与按键用法。' + [Environment]::NewLine + [Environment]::NewLine +
-      '选择「否」可随时在「设置 → 点击开始使用说明演示」中开启。'
-    Add-Choice '是，开始演示' '推荐 · 快速上手各模块' $true { $script:ans.guide = $true; $script:step = 4; Render }
-    Add-Choice '否，稍后再看' '可在设置中开启演示' $false { $script:ans.guide = $false; $script:step = 4; Render }
+    $title.Text = '③ 是否打开使用指引？'
+    $body.Text = '权限申请已完成。打开页面后会自动显示当前页的简要使用指引。' + [Environment]::NewLine + [Environment]::NewLine +
+      '选择「否」也没关系，各页面右上角的「使用指引」按钮随时可点。'
+    Add-Choice '是，打开指引' '推荐 · 快速了解本页' $true { $script:ans.guide = $true; $script:step = 4; Render }
+    Add-Choice '否，稍后再看' '可随时点右上角「使用指引」' $false { $script:ans.guide = $false; $script:step = 4; Render }
     $btnNext.Enabled = $false
   } else {
     $title.Text = '设置完成'
     $body.Text = '桌面快捷方式：' + $(if($ans.shortcut){'已创建'}else{'未创建'}) + [Environment]::NewLine +
       '开机自启动：' + $(if($ans.autostart){'已设置'}else{'未设置'}) + [Environment]::NewLine +
-      '使用说明演示：' + $(if($ans.guide){'立即开始'}else{'稍后在设置中开启'}) + [Environment]::NewLine + [Environment]::NewLine +
-      '点击「完成」结束；如需查看演示，请打开「设置」页。'
+      '使用指引：' + $(if($ans.guide){'立即打开'}else{'可随时点右上角「使用指引」'}) + [Environment]::NewLine + [Environment]::NewLine +
+      '点击「完成」结束；除设置页外，各页面右上角都能查看该页使用指引。'
     $btnNext.Text = '完成'
   }
 }
@@ -135,5 +135,5 @@ if ($ans.guide) {
   $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
   Start-Process -FilePath $ps -ArgumentList @('-NoProfile','-STA','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',('"'+$server+'"'),'-Port','8765') -WindowStyle Hidden
   Start-Sleep -Milliseconds 1200
-  Start-Process 'http://127.0.0.1:8765/#/settings?guide=1'
+  Start-Process 'http://127.0.0.1:8765/#/reminder?guide=1'
 }
