@@ -17,7 +17,7 @@ async function renderSettings(){
       '</div>').join('')+'</div>'+
     '<div class="imp-preview'+(colorByImp?'':' off')+'" id="impPreview">'+
       '<div class="pv-item"><span class="pv-time">08:00</span><span class="imp-text-high">十分重要紧急：赶在截止前提交课程报告</span><span class="badge imp-high">紧急重要</span></div>'+
-      '<div class="pv-item"><span class="pv-time">14:00</span><span class="imp-text-mid">一般：整理课堂笔记并完成课后练习</span><span class="badge imp-mid">不紧急重要</span></div>'+
+      '<div class="pv-item"><span class="pv-time">14:00</span><span class="imp-text-mid">一般：整理课堂笔记并完成课后练习</span><span class="badge imp-mid">一般</span></div>'+
       '<div class="pv-item"><span class="pv-time">21:00</span><span class="imp-text-low">可以放弃：刷刷资讯、整理收藏夹</span><span class="badge imp-low">不紧急不重要</span></div>'+
     '</div>'+
     '<div class="row" style="margin-bottom:2px"><button type="button" class="btn sm" id="btnResetImpColors">恢复默认配色</button>'+
@@ -103,9 +103,10 @@ async function renderSettings(){
     }catch(err){toast('开关保存失败：'+err.message)}
   };
   $('#btnSaveSettings').onclick=async()=>{
-    const out=JSON.parse(JSON.stringify(s));
+    const out=JSON.parse(JSON.stringify(state.settings||s));
     out.displayMode=$('input[name=mode]:checked').value;
-    out.busyFactorA=+$('#s_a').value;
+    const a=parseFloat($('#s_a').value);
+    out.busyFactorA=isFinite(a)?Math.min(1,Math.max(0,a)):0.2;
     out.colorByImportance=$('#s_color').checked;
     out.importanceColors=collectImpColors();
     out.reminderEnabled=$('#s_reminder').checked;
