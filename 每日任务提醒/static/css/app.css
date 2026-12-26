@@ -53,10 +53,6 @@ legend{font-size:13px;font-weight:bold;color:var(--blue);padding:0 6px}
 .cell-input.imp-text-1,.cell-input.imp-text-075,.cell-input.imp-text-025,.cell-input.imp-text-05{border-color:transparent}
 .sel-row{background:#E6F1FB!important}
 textarea{font-family:inherit;font-size:13px;padding:8px 10px;border:1px solid #CDCDCD;border-radius:6px;background:#fff;color:var(--text);width:100%;resize:vertical}
-.quick-links{display:flex;gap:4px;flex-wrap:wrap;padding:10px 18px 0;background:#FAFBFC;border-bottom:1px solid var(--line)}
-.quick-links .ql{border:1px solid transparent;border-bottom:none;background:transparent;padding:8px 14px;border-radius:8px 8px 0 0;font-size:13px;color:var(--muted);text-decoration:none;cursor:pointer}
-.quick-links .ql:hover{color:var(--blue)}
-.quick-links .ql.cur{background:#fff;border-color:var(--line);color:var(--blue);font-weight:bold;margin-bottom:-1px;padding-bottom:9px}
 .nav-group{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .nav-group b{font-size:12px;color:var(--blue);min-width:64px}
 .nav-note{color:var(--muted);font-size:12px;margin-left:auto}
@@ -80,8 +76,6 @@ textarea{font-family:inherit;font-size:13px;padding:8px 10px;border:1px solid #C
   .clear-box{background:#3A2C13;border-color:#6B5320;color:var(--text)}
   .toast{background:#1B3A23;border-color:#2F6B3A;color:#DFF5E3}
   .sel-row{background:#23405C!important}
-  .quick-links{background:#1E2124;border-color:#3C3C3C}
-  .quick-links .ql.cur{background:#1E2124;border-color:#3C3C3C}
 }
 /* ===== 每页使用指引 ===== */
 .guide-btn{margin-left:auto;flex-shrink:0;background:var(--blueBg);color:var(--blue);border:1px solid var(--blueLine);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:bold;font-family:inherit;cursor:pointer;white-space:nowrap}

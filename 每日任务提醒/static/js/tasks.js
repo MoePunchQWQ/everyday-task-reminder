@@ -23,7 +23,6 @@ async function renderTasks(p){
   const date=p.get('date')||today();
   $('#view').innerHTML='<div class="card">'+
     '<div class="hd">任务管理 <span class="badge">'+esc(date)+'</span></div>'+
-    planLinks('tasks',date)+
     '<div class="bd">'+
       '<div class="row"><label>日期</label><input type="date" id="tDate" value="'+esc(date)+'">'+
         '<button class="btn sm" id="btnPrev">前一天</button><button class="btn sm" id="btnNext">后一天</button>'+

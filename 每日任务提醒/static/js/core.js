@@ -66,15 +66,6 @@ function applyNav(){
   const allow=getNavItems();
   $$('#nav a').forEach(a=>{a.hidden=allow.indexOf(a.dataset.v)<0});
 }
-// 四个任务类页面之间的子导航（内容独立成页，互跳保留当前日期）
-const PLAN_PAGES=[['tasks','任务管理'],['weekly','每周循环'],['longterm','长期任务'],['alarms','定时闹钟']];
-function planLinks(active,date){
-  const q=date?('?date='+encodeURIComponent(date)):'';
-  return '<div class="quick-links">'+PLAN_PAGES.map(function(x){
-    return x[0]===active?'<span class="ql cur">'+x[1]+'</span>':'<a class="ql" href="#/'+x[0]+q+'">'+x[1]+'</a>';
-  }).join('')+'</div>';
-}
-
 const state={tasks:null,settings:null,log:null,recurring:null};
 async function loadTasks(){if(!state.tasks)state.tasks=await api('tasks')}
 async function loadSettings(){if(!state.settings)state.settings=await api('settings')}

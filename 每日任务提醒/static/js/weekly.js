@@ -4,7 +4,6 @@ async function renderWeekly(p){
   let date=p.get('date')||today();
   $('#view').innerHTML='<div class="card" id="cardWeekly">'+
     '<div class="hd">每周循环任务 <span class="badge">自动创建</span></div>'+
-    planLinks('weekly',date)+
     '<div class="bd">'+
       '<p class="hint" style="margin-top:0">按指定星期自动生成任务；同一规则同一天只生成一次。常驻进程在对应星期自动创建。</p>'+
       '<div class="form-line">'+

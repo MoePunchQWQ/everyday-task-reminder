@@ -3,7 +3,6 @@ async function renderLongTerm(p){
   await loadTasks(); await loadRecurring(); await loadSettings();
   $('#view').innerHTML='<div class="card" id="cardLong">'+
     '<div class="hd">长期任务 <span class="badge">忙碌度排期</span></div>'+
-    planLinks('longterm')+
     '<div class="bd">'+
       '<p class="hint" style="margin-top:0">按各日期的忙碌程度排期：逐条选忙碌度最小的可用日期分配，分配后动态更新；生成任务为全天并排在列表末尾。</p>'+
       '<div class="form-line">'+
