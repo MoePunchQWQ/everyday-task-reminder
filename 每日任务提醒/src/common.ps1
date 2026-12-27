@@ -441,6 +441,42 @@ function Test-TaskReminderProcess([string]$Pattern = 'desktop-reminder\.ps1') {
   } catch { return $false }
 }
 
+# 确保后台提醒常驻进程在运行：闹钟、早/晚提醒都依赖它；单实例互斥锁保证不会重复启动
+function Start-ReminderDaemonIfNeeded([int]$WaitMs = 1200) {
+  if (Test-TaskReminderProcess 'desktop-reminder\.ps1') { return $true }
+  $daemon = Join-Path $script:SrcDir 'desktop-reminder.ps1'
+  if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) { return $false }
+  try {
+    Start-HiddenPowerShellScript -ScriptPath $daemon -WorkingDirectory $script:AppRoot
+  } catch { return $false }
+  $sw = [System.Diagnostics.Stopwatch]::StartNew()
+  while ($sw.ElapsedMilliseconds -lt $WaitMs) {
+    Start-Sleep -Milliseconds 150
+    if (Test-TaskReminderProcess 'desktop-reminder\.ps1') { return $true }
+  }
+  return $false
+}
+
+# 弹出 Windows 原生 Toast 通知（WinRT，不依赖第三方模块与安装器）；失败返回 $false 由调用方忽略
+function Show-WindowsToast([string]$Title, [string]$Body, [string]$Sound = 'ms-winsoundevent:Notification.Default') {
+  $WarningPreference = 'SilentlyContinue'
+  try {
+    $audio = if ($Sound) { '<audio src="' + $Sound + '"/>' } else { '' }
+    $xmlText = '<toast><visual><binding template="ToastGeneric"><text>' +
+      [System.Security.SecurityElement]::Escape([string]$Title) + '</text><text>' +
+      [System.Security.SecurityElement]::Escape([string]$Body) + '</text></binding></visual>' + $audio + '</toast>'
+    [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+    [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+    $doc = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $doc.LoadXml($xmlText)
+    $toast = New-Object Windows.UI.Notifications.ToastNotification $doc
+    # 桌面脚本没有自己的 AUMID，借用系统自带的 Windows PowerShell 开始菜单快捷方式作为通知来源
+    $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)
+    return $true
+  } catch { return $false }
+}
+
 # 确保本地网页服务处于运行状态（已运行则直接返回；未运行则隐藏启动并等待端口就绪）
 function Start-HtmlServiceIfNeeded([int]$Port = 8765, [int]$TimeoutMs = 8000) {
   if (Test-LocalPort $Port) { return $true }
@@ -460,4 +496,6 @@ function Open-TaskReminderWeb([int]$Port = 8765, [string]$Hash = '#/reminder') {
     throw "本地网页服务启动超时（127.0.0.1:$Port）。请检查端口是否被占用，或稍后重试。"
   }
   Start-Process -FilePath ("http://127.0.0.1:$Port/$Hash")
+  # 网页版唤醒后顺手确保后台提醒进程在运行，闹钟与早晚提醒才会真正触发
+  try { [void](Start-ReminderDaemonIfNeeded) } catch { }
 }

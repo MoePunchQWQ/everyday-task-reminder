@@ -1,7 +1,8 @@
 ﻿param(
   [int]$Port = 8765,
   [int]$IdleTimeoutSeconds = 90,
-  [switch]$Check
+  [switch]$Check,
+  [switch]$NoAutoDaemon
 )
 
 # 本地 HTTP 服务：为 static/ 前端页面提供静态资源与数据读写 API（含 AI 课表识别接口）。
@@ -35,6 +36,9 @@ if (Test-HtmlServer $Port) { "already_running=True"; exit }
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://127.0.0.1:$Port/")
 $listener.Start()
+
+# 网页版被唤醒时同步拉起后台提醒常驻进程（闹钟与早/晚提醒依赖它轮询；单实例互斥不会重复启动）
+if (-not $NoAutoDaemon) { try { [void](Start-ReminderDaemonIfNeeded) } catch { } }
 
 # 安全基线：仅同源访问 + 每次启动随机生成的会话令牌（经首页 <meta name="app-token"> 下发给页面脚本）。
 # 说明：不向任何响应写 Access-Control-Allow-Origin，跨站页面既无法读取响应，也无法携带令牌调用接口。
@@ -238,7 +242,9 @@ while ($true) {
       Write-Resp $ctx 200 '{"ok":true}'
     }
     elseif ($path -eq '/api/alarms' -and $method -eq 'GET') {
-      Write-JsonResp $ctx 200 (Get-AlarmsFromSettings) 12
+      $payload = Get-AlarmsFromSettings
+      $payload | Add-Member -NotePropertyName daemonRunning -NotePropertyValue (Test-TaskReminderProcess 'desktop-reminder\.ps1') -Force
+      Write-JsonResp $ctx 200 $payload 12
     }
     elseif ($path -eq '/api/alarms' -and $method -eq 'POST') {
       $req = Read-JsonBody $ctx.Request
@@ -246,6 +252,10 @@ while ($true) {
       $status = 200
       try { $res = Set-AlarmsInSettings $list -PreserveFiredRuntime }
       catch { $status = 400; $res = [pscustomobject]@{ ok = $false; error = $_.Exception.Message } }
+      if ($res.ok -and -not $NoAutoDaemon) {
+        # 保存后立即确认常驻进程在运行，避免闹钟写进去却没人触发
+        try { [void](Start-ReminderDaemonIfNeeded) } catch { }
+      }
       Write-JsonResp $ctx $status $res 12
     }
     elseif ($path -eq '/api/log' -and $method -eq 'GET') {

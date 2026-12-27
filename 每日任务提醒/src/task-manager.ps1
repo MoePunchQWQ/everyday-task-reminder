@@ -1374,7 +1374,7 @@ $script:InitializeRuleTabs = {
     foreach ($r in @($dgvAlarms.SelectedRows)) { $dgvAlarms.Rows.Remove($r) }
   })
   $btnSaveAlarm.Add_Click({
-    try { Save-AlarmsFromGrid; Show-Toast '闹钟已保存' }
+    try { Save-AlarmsFromGrid; [void](Start-ReminderDaemonIfNeeded); Show-Toast '闹钟已保存' }
     catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '错误') }
   })
 

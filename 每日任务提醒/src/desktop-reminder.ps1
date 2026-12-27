@@ -495,7 +495,10 @@ function Invoke-Alarms($settings) {
         # 先落盘触发状态再弹窗：即使弹窗失败或进程意外退出，也不会每 15 秒重复触发
         [void](Set-AlarmFiredState -Id ([string]$a.id) -LastFiredDate $firedDate -NormalizedValue $valueNorm -Disable:$disable)
         $title = if ($a.type -eq 'countdown') { "定时提醒 · 倒计时 $($a.value) 分钟" } else { "定时提醒 · $($a.value)" }
-        Invoke-Reminder -Title $title -Tasks (Get-DayTasks $today) -ShowOpenButton -TargetDate $today
+        $dayTasks = @(Get-DayTasks $today)
+        # Windows 原生 Toast：带系统提示音，即使浏览器/弹窗没抢到焦点也能注意到；失败不影响后续提醒
+        try { [void](Show-WindowsToast -Title $title -Body ("闹钟已到时间，点击查看今日任务（共 $($dayTasks.Count) 条）")) } catch { }
+        Invoke-Reminder -Title $title -Tasks $dayTasks -ShowOpenButton -TargetDate $today
       }
     } catch {
       # 单条闹钟异常不得影响其余闹钟与早/晚提醒

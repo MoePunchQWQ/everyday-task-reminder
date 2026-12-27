@@ -28,6 +28,10 @@ Write-Check 'WinForms 模型配置与配色统一' ($src.Contains('Open-AiConfig
 Write-Check '根目录唯一 Launcher 与隐藏启动器' ((Test-Path -LiteralPath (Join-Path $root 'Launcher.cmd')) -and (Test-Path -LiteralPath (Join-Path $srcDir 'run-hidden.vbs')) -and (Test-Path -LiteralPath (Join-Path $srcDir 'launcher.ps1')))
 $vbsBytes = [IO.File]::ReadAllBytes((Join-Path $srcDir 'run-hidden.vbs'))
 Write-Check 'run-hidden.vbs 纯 ASCII（避免 GBK 下中文注释吞行）' (@($vbsBytes | Where-Object { $_ -gt 127 }).Count -eq 0)
+$commonSrc = [IO.File]::ReadAllText((Join-Path $srcDir 'common.ps1'), [Text.Encoding]::UTF8)
+$serverSrc = [IO.File]::ReadAllText((Join-Path $srcDir 'html-server.ps1'), [Text.Encoding]::UTF8)
+$reminderSrc = [IO.File]::ReadAllText((Join-Path $srcDir 'desktop-reminder.ps1'), [Text.Encoding]::UTF8)
+Write-Check '闹钟触发：自动拉起常驻进程 + Windows Toast' ($commonSrc.Contains('function Start-ReminderDaemonIfNeeded') -and $commonSrc.Contains('function Show-WindowsToast') -and $serverSrc.Contains('Start-ReminderDaemonIfNeeded') -and $reminderSrc.Contains('Show-WindowsToast'))
 
 # ---------- 数据备份 ----------
 $dataFiles = @('tasks.json', 'recurring.json', 'settings.json', 'task-log.json', 'reminder-state.json')

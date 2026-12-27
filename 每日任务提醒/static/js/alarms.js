@@ -3,9 +3,11 @@ async function renderAlarmsPage(p){
   // 闹钟状态由常驻进程实时写入，独立拉取并绕过 settings 页面缓存
   const latest=await api('alarms');
   const alarms=JSON.parse(JSON.stringify(latest.alarms||[]));
+  let daemonRunning=!!latest.daemonRunning;
   $('#view').innerHTML='<div class="card" id="cardAlarm">'+
     '<div class="hd">定时闹钟</div>'+
     '<div class="bd">'+
+      '<p class="hint" id="aHint" style="margin:0 0 10px"></p>'+
       '<div class="form-line"><label><input type="radio" name="atype" value="countdown" checked> 倒计时</label><input type="number" id="aMin" value="10" min="1" max="1440"><span>分钟后</span></div>'+
       '<div class="form-line"><label><input type="radio" name="atype" value="scheduled"> 每日定时</label><input type="text" id="aTime" placeholder="9:5 / 21:30 / 下午3点"></div>'+
       '<div class="row"><button class="btn sm" id="aAdd">添加闹钟</button><button class="btn sm primary" id="aSave">保存闹钟</button></div>'+
@@ -21,7 +23,12 @@ async function renderAlarmsPage(p){
     $$('.a-en',tb).forEach(c=>c.onchange=()=>alarms[+c.dataset.i].enabled=c.checked);
     $$('[data-adel]',tb).forEach(b=>b.onclick=()=>{alarms.splice(+b.dataset.adel,1);renderAlarms()});
   }
+  function renderHint(){
+    const el=$('#aHint'); if(!el) return;
+    el.textContent='后台提醒进程：'+(daemonRunning?'运行中，闹钟到点会弹出 Windows 系统通知并打开提醒页':'未运行，保存闹钟或打开网页版时会自动启动')+'。每 15 秒检查一次，无需保持本页面打开。';
+  }
   renderAlarms();
+  renderHint();
   $('#aAdd').onclick=()=>{
     const type=$('input[name=atype]:checked').value;
     const id=String(Date.now())+Math.random().toString(36).slice(2);
@@ -47,7 +54,9 @@ async function renderAlarmsPage(p){
       const res=await api('alarms','POST',{alarms:JSON.parse(JSON.stringify(alarms))});
       alarms.splice(0,alarms.length,...JSON.parse(JSON.stringify(res.alarms||[])));
       resetCache('settings');
+      if(res&&res.ok) daemonRunning=true;
       renderAlarms();
+      renderHint();
       toast('闹钟已保存');
     }catch(err){toast('保存失败：'+err.message)}
   };
