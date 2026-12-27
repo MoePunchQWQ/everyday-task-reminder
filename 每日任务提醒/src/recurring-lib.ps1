@@ -63,9 +63,32 @@ function Get-ImportanceLabel($value) {
   return '一般'
 }
 
+# 已生成记录（materialized）：保证「同一规则同一日期只生成一次」在任务被完成清理或手动删除后依然成立；
+# 同时长期任务排期用 scheduleKey 去重，不因任务被清空而重复排期。
+function Ensure-RecurringMaterialized($rules) {
+  if ($null -eq $rules) { return $null }
+  $m = $null
+  if ($rules.PSObject.Properties['materialized']) { $m = $rules.materialized }
+  if ($null -eq $m) {
+    $m = [pscustomobject]@{ weekly = @(); longTerm = @() }
+    $rules | Add-Member -NotePropertyName materialized -NotePropertyValue $m -Force
+  } else {
+    if (-not $m.PSObject.Properties['weekly'] -or $null -eq $m.weekly) { $m | Add-Member -NotePropertyName weekly -NotePropertyValue @() -Force }
+    if (-not $m.PSObject.Properties['longTerm'] -or $null -eq $m.longTerm) { $m | Add-Member -NotePropertyName longTerm -NotePropertyValue @() -Force }
+  }
+  return $m
+}
+
+function New-RecurringDataDefault {
+  return [pscustomobject]@{
+    schemaVersion = 2; weekly = @(); longTerm = @(); aiKeywords = @()
+    materialized = [pscustomobject]@{ weekly = @(); longTerm = @() }
+  }
+}
+
 function Get-RecurringData {
   if (-not (Test-Path $script:RecurringFile)) {
-    return [pscustomobject]@{ schemaVersion = 2; weekly = @(); longTerm = @(); aiKeywords = @() }
+    return (New-RecurringDataDefault)
   }
   try {
     $raw = Get-Content -Raw -Encoding UTF8 $script:RecurringFile
@@ -75,9 +98,10 @@ function Get-RecurringData {
     if (-not $d.longTerm) { $d | Add-Member -NotePropertyName longTerm -NotePropertyValue @() -Force }
     if (-not $d.aiKeywords) { $d | Add-Member -NotePropertyName aiKeywords -NotePropertyValue @() -Force }
     if (-not $d.schemaVersion) { $d | Add-Member -NotePropertyName schemaVersion -NotePropertyValue 2 -Force }
+    [void](Ensure-RecurringMaterialized $d)
     return $d
   } catch {
-    return [pscustomobject]@{ schemaVersion = 2; weekly = @(); longTerm = @(); aiKeywords = @() }
+    return (New-RecurringDataDefault)
   }
 }
 
@@ -85,8 +109,10 @@ function Save-RecurringData($data) {
   if (-not $data.weekly) { $data | Add-Member -NotePropertyName weekly -NotePropertyValue @() -Force }
   if (-not $data.longTerm) { $data | Add-Member -NotePropertyName longTerm -NotePropertyValue @() -Force }
   if (-not $data.aiKeywords) { $data | Add-Member -NotePropertyName aiKeywords -NotePropertyValue @() -Force }
+  [void](Ensure-RecurringMaterialized $data)
   $data.schemaVersion = 2
-  $data | ConvertTo-Json -Depth 8 | Out-File -FilePath $script:RecurringFile -Encoding UTF8
+  if (Get-Command Write-JsonFileUtf8 -ErrorAction SilentlyContinue) { Write-JsonFileUtf8 $script:RecurringFile $data 8 }
+  else { $data | ConvertTo-Json -Depth 8 | Out-File -FilePath $script:RecurringFile -Encoding UTF8 }
 }
 
 function Get-RecurringTasksData {
@@ -106,7 +132,8 @@ function Get-RecurringTasksData {
 
 function Save-RecurringTasksData($data) {
   $data.lastUpdated = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
-  $data | ConvertTo-Json -Depth 8 | Out-File -FilePath $script:RecurringTasksFile -Encoding UTF8
+  if (Get-Command Write-JsonFileUtf8 -ErrorAction SilentlyContinue) { Write-JsonFileUtf8 $script:RecurringTasksFile $data 8 }
+  else { $data | ConvertTo-Json -Depth 8 | Out-File -FilePath $script:RecurringTasksFile -Encoding UTF8 }
 }
 
 function Get-IsoWeekday([datetime]$dt) {
@@ -218,22 +245,29 @@ function Invoke-WeeklyMaterialize {
   $dayTasks = @($day.tasks)
   $created = 0
   $rulesChanged = $false
+  $mat = Ensure-RecurringMaterialized $rules
+  $genWeekly = @($mat.weekly)
+  $matChanged = $false
 
   foreach ($r in $enabled) {
     $ruleId = [string]$r.id
     $ruleDays = @($r.weekdays | ForEach-Object { [int]$_ })
     if ($ruleDays.Count -eq 0) { continue }
 
+    $key = $ruleId + '|' + $DateStr
+    $inReg = ($genWeekly -contains $key)
+
     if ($Automatic) {
       if ($ruleDays -notcontains $wd) { continue }
       if ([string]$r.lastCreatedDate -eq $DateStr) { continue }
     }
 
-    # 幂等去重：同一规则同一天只生成一次（即使 lastCreatedDate 被手工清掉）
-    $dup = @($dayTasks | Where-Object {
+    # 幂等去重：同一规则同一天只生成一次（即使 lastCreatedDate 被手工清掉、或当天任务已被清空/删除）
+    $dup = $inReg -or (@($dayTasks | Where-Object {
       ([string]$_.sourceId -eq $ruleId) -and ([string]$_.sourceDate -eq $DateStr)
-    })
-    if ($dup.Count -gt 0) {
+    }).Count -gt 0)
+    if ($dup) {
+      if (-not $inReg) { $genWeekly += $key; $matChanged = $true }
       if ($Automatic -and [string]$r.lastCreatedDate -ne $DateStr) {
         $r.lastCreatedDate = $DateStr; $rulesChanged = $true
       }
@@ -250,9 +284,11 @@ function Invoke-WeeklyMaterialize {
       sourceType = 'weekly'
     }
     $created++
+    $genWeekly += $key; $matChanged = $true
     if ($Automatic) { $r.lastCreatedDate = $DateStr; $rulesChanged = $true }
   }
 
+  if ($matChanged) { $mat.weekly = @($genWeekly); $rulesChanged = $true }
   if ($created -gt 0) {
     $day.tasks = @($dayTasks)
     $tasksData.days = $days
@@ -284,6 +320,9 @@ function Invoke-WeeklyMaterializeWeek {
   $days = @($tasksData.days)
   $created = 0
   $rulesChanged = $false
+  $mat = Ensure-RecurringMaterialized $rules
+  $genWeekly = @($mat.weekly)
+  $matChanged = $false
   $cur = $start
   while ($cur -le $end) {
     $dstr = $cur.ToString('yyyy-MM-dd')
@@ -300,11 +339,16 @@ function Invoke-WeeklyMaterializeWeek {
       $ruleDays = @($r.weekdays | ForEach-Object { [int]$_ })
       if ($ruleDays.Count -eq 0) { continue }
       if ($ruleDays -notcontains $curWd) { continue }
-      # 幂等去重：同一规则同一日期只生成一次
-      $dup = @($dayTasks | Where-Object {
+      # 幂等去重：同一规则同一日期只生成一次（含已清空/删除的历史生成记录）
+      $key = $ruleId + '|' + $dstr
+      $inReg = ($genWeekly -contains $key)
+      $inDay = @($dayTasks | Where-Object {
         ([string]$_.sourceId -eq $ruleId) -and ([string]$_.sourceDate -eq $dstr)
-      })
-      if ($dup.Count -gt 0) { continue }
+      }).Count -gt 0
+      if ($inReg -or $inDay) {
+        if (-not $inReg) { $genWeekly += $key; $matChanged = $true }
+        continue
+      }
       $dayTasks += [pscustomobject]@{
         content    = [string]$r.content
         start      = [string]$r.start
@@ -315,12 +359,14 @@ function Invoke-WeeklyMaterializeWeek {
         sourceType = 'weekly'
       }
       $created++
+      $genWeekly += $key; $matChanged = $true
       $r.lastCreatedDate = $dstr; $rulesChanged = $true
     }
     if ($dayTasks.Count -gt 0) { $day.tasks = @($dayTasks) }
     $cur = $cur.AddDays(1)
   }
 
+  if ($matChanged) { $mat.weekly = @($genWeekly); $rulesChanged = $true }
   if ($created -gt 0) { Save-RecurringTasksData $tasksData }
   if ($rulesChanged) { Save-RecurringData $rules }
   return $created
@@ -341,6 +387,9 @@ function Invoke-LongTermSchedule {
   $days = @($tasksData.days)
   $created = 0
   $rulesChanged = $false
+  $mat = Ensure-RecurringMaterialized $rules
+  $genLong = @($mat.longTerm)
+  $matChanged = $false
 
   foreach ($r in $longRules) {
     $startDate = [string]$r.start
@@ -371,11 +420,18 @@ function Invoke-LongTermSchedule {
 
     for ($k = 0; $k -lt $count; $k++) {
       $scheduleKey = $ruleId + ':' + $k
-      $exists = $false
-      foreach ($d in $days) {
-        if (@($d.tasks | Where-Object { [string]$_.scheduleKey -eq $scheduleKey }).Count -gt 0) { $exists = $true; break }
+      $inReg = ($genLong -contains $scheduleKey)
+      $exists = $inReg
+      if (-not $exists) {
+        foreach ($d in $days) {
+          if (@($d.tasks | Where-Object { [string]$_.scheduleKey -eq $scheduleKey }).Count -gt 0) { $exists = $true; break }
+        }
       }
-      if ($exists) { continue }
+      if ($exists) {
+        # 回填历史排期记录，后续临时任务被清空/删除也不会重复排期
+        if (-not $inReg) { $genLong += $scheduleKey; $matChanged = $true }
+        continue
+      }
 
       # 每次分配前重新计算所有候选日期忙碌度，分配后动态更新
       $best = $candidates[0]
@@ -410,10 +466,12 @@ function Invoke-LongTermSchedule {
       $tasksData.days = $days
       $r.lastScheduledDate = $best
       $rulesChanged = $true
+      $genLong += $scheduleKey; $matChanged = $true
       $created++
     }
   }
 
+  if ($matChanged) { $mat.longTerm = @($genLong); $rulesChanged = $true }
   if ($created -gt 0) { Save-RecurringTasksData $tasksData }
   if ($rulesChanged) { Save-RecurringData $rules }
   return $created

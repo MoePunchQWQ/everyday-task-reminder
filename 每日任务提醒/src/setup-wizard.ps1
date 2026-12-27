@@ -72,18 +72,20 @@ function Add-Choice([string]$text,[string]$desc,[bool]$yes,[scriptblock]$act) {
   $b.Size = New-Object System.Drawing.Size(240, 50)
   $b.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
   if ($yes) { $b.BackColor = [System.Drawing.Color]::FromArgb(230,241,251) }
-  $b.Add_Click({ & $act })
+  $b.Tag = $act
+  # 事件处理器内无法直接访问 Add-Choice 的局部参数，改为从按钮 Tag 取回动作再执行
+  $b.Add_Click({ param($s, $e); if ($s -and $s.Tag -is [scriptblock]) { & $s.Tag } })
   $panel.Controls.Add($b)
 }
 function Render {
   Clear-Panel
   $btnNext.Enabled = $true
+  $btnNext.Text = '下一步'
   if ($step -eq 0) {
     $title.Text = '欢迎使用每日任务提醒'
     $body.Text = '接下来将申请 2 项系统权限，用于实现「桌面入口」与「开机自动提醒」。' + [Environment]::NewLine + [Environment]::NewLine +
       '两项均可拒绝，不影响程序核心功能；选择会记住，之后不再询问。'
     $btnNext.Text = '开始设置'
-    $btnNext.Add_Click({ $script:step = 1; Render })
   } elseif ($step -eq 1) {
     $title.Text = '① 是否创建桌面快捷方式？'
     $body.Text = '在桌面创建「任务管理」与「早间提醒」两个入口，方便随时打开。' + [Environment]::NewLine + [Environment]::NewLine +
@@ -114,7 +116,11 @@ function Render {
     $btnNext.Text = '完成'
   }
 }
-$btnNext.Add_Click({ if ($script:step -eq 4) { $form.Tag = 'done'; $form.Close() } })
+# 单一「下一步/完成」处理器：按当前步骤推进或收尾，避免每次 Render 重复挂接 Click 处理器
+$btnNext.Add_Click({
+  if ($script:step -eq 0) { $script:step = 1; Render; return }
+  if ($script:step -eq 4) { $form.Tag = 'done'; $form.Close() }
+})
 
 $form.Add_Shown({ Render })
 [void]$form.ShowDialog()

@@ -111,7 +111,7 @@ try {
     $res = Import-ScheduleToTasks -Schedule $schedule -WeekStart $ImportWeek
     if (-not $Json) {
       Write-Host ''
-      $weekInfo = if ($res.weekNo -gt 0) { "（学期第 $($res.weekNo) 周）" } else { '（未设置学期起始日期，按全部周次导入）' }
+      $weekInfo = if ($res.weekNo -gt 0) { "（学期第 $($res.weekNo) 周）" } elseif ($res.termStartDate) { '（目标周早于学期起始周，已跳过）' } else { '（未设置学期起始日期，按全部周次导入）' }
       Write-Output "已导入任务：新增 $($res.created) 条，已存在跳过 $($res.skippedExisting) 条，周次不符过滤 $($res.filteredByWeek) 条；目标周：$($res.weekStart) $weekInfo"
     }
   }

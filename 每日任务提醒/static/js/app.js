@@ -5,7 +5,8 @@ async function route(){
   const parts=raw.split('?');
   const name=parts[0];
   const p=new URLSearchParams(parts[1]||'');
-  try{ await loadSettings(); applyNav(); }catch(e){}
+  // 每次进入页面都重新读取任务与循环规则：桌面端/后台生成/其他标签页刚写入的改动才不会被旧缓存遮挡或覆盖
+  try{ resetCache('tasks'); resetCache('recurring'); await loadSettings(); applyNav(); }catch(e){}
   $$('#nav a').forEach(a=>a.classList.toggle('active',a.dataset.v===name));
   // 设置页不提供使用指引
   document.getElementById('btnPageGuide').hidden=(name==='settings');
@@ -23,3 +24,27 @@ if(!location.hash)location.hash='#/reminder';else route();
 // 心跳：页面打开期间每 20 秒通知本地服务保持存活；页面关闭后心跳停止，
 // 服务空闲 90 秒后自动退出，避免残留后台控制台进程。
 setInterval(()=>{fetch('/api/ping',{headers:{'X-App-Token':appToken()}}).catch(()=>{})},20000);
+
+// 今日任务页自动刷新：任务可能由桌面端任务管理、循环/长期自动生成或其他标签页写入，
+// 页面重新可见、窗口获得焦点或每 15 秒时仅当数据有变化才重绘，避免展示过期内容。
+let reminderRefreshing=false;
+async function refreshReminderIfNeeded(){
+  if(reminderRefreshing||document.hidden)return;
+  const raw=location.hash.replace(/^#\/?/,'');
+  const parts=raw.split('?');
+  if((parts[0]||'reminder')!=='reminder')return;
+  const ae=document.activeElement;
+  if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))return;
+  reminderRefreshing=true;
+  try{
+    const before=JSON.stringify(state.tasks)+'|'+JSON.stringify(state.settings);
+    resetCache('tasks');resetCache('settings');
+    await loadSettings();await loadTasks();
+    const after=JSON.stringify(state.tasks)+'|'+JSON.stringify(state.settings);
+    if(after!==before)await renderReminder(new URLSearchParams(parts[1]||''));
+  }catch(e){}
+  finally{reminderRefreshing=false}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshReminderIfNeeded()});
+window.addEventListener('focus',refreshReminderIfNeeded);
+setInterval(refreshReminderIfNeeded,15000);

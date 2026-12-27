@@ -58,7 +58,7 @@ async function renderWeekly(p){
     if(e===null){toast('结束时间无法识别');return;}
     const days=$$('.wDay:checked').map(c=>+c.value);
     if(!days.length){toast('请至少选择一个星期');return;}
-    if(!state.recurring)state.recurring={schemaVersion:1,weekly:[],longTerm:[]};
+    if(!state.recurring)state.recurring={schemaVersion:2,weekly:[],longTerm:[],aiKeywords:[],materialized:{weekly:[],longTerm:[]}};
     if(!state.recurring.weekly)state.recurring.weekly=[];
     state.recurring.weekly.push({id:String(Date.now())+Math.random().toString(36).slice(2),content,start:s,end:e,weekdays:days,enabled:true,lastCreatedDate:''});
     $('#wContent').value='';$('#wStart').value='';$('#wEnd').value='';$$('.wDay').forEach(c=>c.checked=false);
@@ -76,12 +76,16 @@ async function renderWeekly(p){
     try{
       await loadRecurring();
       syncEnabled();
-      await api('recurring','POST',state.recurring);resetCache('recurring');toast('规则已保存');
+      // 保存成功后保留内存中的最新规则，避免清空缓存后继续点删除/添加导致空引用或覆盖原规则
+      await api('recurring','POST',state.recurring);toast('规则已保存');
     }catch(err){toast('保存失败：'+err.message)}
   };
   $('#wGen').onclick=async()=>{
     try{
+      // 先保存尚未落盘的规则改动（添加/删除/启用），否则服务端仍按旧规则生成
+      await loadRecurring();
       syncEnabled();
+      await api('recurring','POST',state.recurring);
       const r=await api('recurring/apply','POST',{date,automatic:false});
       resetCache('tasks');resetCache('recurring');
       await loadTasks();await loadRecurring();renderRules();

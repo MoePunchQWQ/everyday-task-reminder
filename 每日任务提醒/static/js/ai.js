@@ -410,22 +410,31 @@ function aiRenderTextPanel(){
       '<button class="btn primary" id="aiParse">解析文段</button><button class="btn" id="aiCreate">创建任务</button></div>'+
     '<div id="aiPreview" class="hint" style="background:#FAFBFC;border:1px solid var(--line);border-radius:8px;padding:12px;min-height:90px">解析结果将显示在这里。</div>'+
     '<p class="hint">此模块使用本地规则解析、不联网；课表截图识别请切换到「课表截图识别」。</p>';
-  let result=null;
+  let result=null,parsedText='',parsedDate='';
+  async function aiRunParse(){
+    const text=$('#aiText').value, date=$('#aiDate').value;
+    result=await api('ai/parse','POST',{text,date});
+    parsedText=text;parsedDate=date;
+    $('#aiPreview').innerHTML='<b>摘要：</b>'+esc(result.summary)+'<br><b>关键词：</b>'+esc((result.keywords||[]).join('、')||'（未命中）')+
+      '<br><b>时间：</b>'+esc(result.date||'—')+' '+esc(result.start||'')+' - '+esc(result.end||'')+
+      '<br><b>重要度：</b>'+esc(result.importance)+(result.c===0.5?'　<span class="badge">默认「一般」</span>':'');
+    return result;
+  }
   $('#aiParse').onclick=async()=>{
-    try{
-      result=await api('ai/parse','POST',{text:$('#aiText').value,date:$('#aiDate').value});
-      $('#aiPreview').innerHTML='<b>摘要：</b>'+esc(result.summary)+'<br><b>关键词：</b>'+esc((result.keywords||[]).join('、')||'（未命中）')+
-        '<br><b>时间：</b>'+esc(result.date||'—')+' '+esc(result.start||'')+' - '+esc(result.end||'')+
-        '<br><b>重要度：</b>'+esc(result.importance)+(result.c===0.5?'　<span class="badge">默认「一般」</span>':'');
-    }catch(err){toast('解析失败：'+err.message)}
+    try{await aiRunParse()}catch(err){toast('解析失败：'+err.message)}
   };
   $('#aiCreate').onclick=async()=>{
     try{
-      if(!result)result=await api('ai/parse','POST',{text:$('#aiText').value,date:$('#aiDate').value});
+      const text=$('#aiText').value;
+      if(!text.trim()){toast('请先填写要解析的文字');return}
+      // 文字或目标日期改动后重新解析，避免用上一次的过期结果创建任务
+      if(!result||text!==parsedText||$('#aiDate').value!==parsedDate)await aiRunParse();
       const target=result.date||$('#aiDate').value||today();
+      const content=result.summary||text.trim().slice(0,60);
+      if(!content){toast('解析结果为空，无法创建任务');return}
       await loadTasks();
       const day=getDay(target);
-      day.tasks.push({content:result.summary||$('#aiText').value.slice(0,60),start:result.start||'',end:result.end||'',
+      day.tasks.push({content,start:result.start||'',end:result.end||'',
         done:false,allDay:false,importance:result.importance,c:result.c,sourceType:'ai'});
       await saveTasks();resetCache('tasks');
       toast('已创建任务到 '+target);
@@ -457,7 +466,8 @@ function aiRenderKwPanel(){
   $('#kwAdd').onclick=()=>{
     const kw=$('#kwText').value.trim();
     if(!kw){toast('请填写关键词');return}
-    if(!state.recurring.aiKeywords)state.recurring.aiKeywords=[];
+    if(!state.recurring)state.recurring={schemaVersion:2,weekly:[],longTerm:[],aiKeywords:[],materialized:{weekly:[],longTerm:[]}};
+    if(!Array.isArray(state.recurring.aiKeywords))state.recurring.aiKeywords=[];
     const importance=$('#kwImportance').value;
     state.recurring.aiKeywords.push({keyword:kw,importance,c:impCoef(importance)});
     $('#kwText').value='';renderKw();toast('已添加（保存后生效）');
@@ -465,13 +475,18 @@ function aiRenderKwPanel(){
   $('#kwDel').onclick=()=>{
     const sel=$$('#kwTable tbody tr.sel-row');
     if(!sel.length){toast('请先点选关键词行');return}
+    if(!state.recurring||!Array.isArray(state.recurring.aiKeywords))return;
     const all=$$('#kwTable tbody tr');
     sel.map(tr=>all.indexOf(tr)).sort((x,y)=>y-x).forEach(i=>state.recurring.aiKeywords.splice(i,1));
     renderKw();toast('已删除（保存后生效）');
   };
   $('#kwSave').onclick=async()=>{
-    try{await api('recurring','POST',state.recurring);resetCache('recurring');toast('关键词已保存')}
-    catch(err){toast('保存失败：'+err.message)}
+    try{
+      if(!state.recurring){toast('规则尚未加载，请稍后重试');return}
+      await api('recurring','POST',state.recurring);
+      // 保留内存中的规则，避免清空缓存后继续添加/保存把 recurring.json 覆盖为 null 或丢失其余规则
+      toast('关键词已保存');
+    }catch(err){toast('保存失败：'+err.message)}
   };
 }
 

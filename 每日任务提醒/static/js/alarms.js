@@ -25,21 +25,29 @@ async function renderAlarmsPage(p){
     const type=$('input[name=atype]:checked').value;
     const id=String(Date.now())+Math.random().toString(36).slice(2);
     if(type==='countdown'){
-      const m=+$('#aMin').value||10;
+      const raw=+$('#aMin').value;
+      if(!isFinite(raw)||raw<1||raw>1440){toast('倒计时需为 1~1440 分钟');return;}
+      const m=Math.floor(raw);
+      $('#aMin').value=m;
       const d=new Date(Date.now()+m*60000);
       alarms.push({id,type,value:String(m),deadline:d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds()),lastFiredDate:'',enabled:true});
     }else{
       const t=normTime($('#aTime').value);
-      if(t===null){toast('时间无法识别');return;}
-      alarms.push({id,type,value:t,deadline:'',lastFiredDate:'',enabled:true});
+      if(!t){toast('时间无法识别');return;}
+      // 添加时该时间已过则记为今天已触发，避免保存后立即补弹，次日起正常提醒
+      const now=new Date(), hhmm=p2(now.getHours())+':'+p2(now.getMinutes());
+      alarms.push({id,type,value:t,deadline:'',lastFiredDate:t<=hhmm?today():'',enabled:true});
     }
     renderAlarms();toast('已添加（点「保存闹钟」生效）');
   };
   $('#aSave').onclick=async()=>{
     try{
       const out=JSON.parse(JSON.stringify(state.settings||{}));
-      out.alarms=alarms;
-      await api('settings','POST',out);resetCache('settings');toast('闹钟已保存');
+      out.alarms=JSON.parse(JSON.stringify(alarms));
+      await api('settings','POST',out);
+      // 保存后同步内存设置，避免再次保存时以空对象覆盖 settings.json 只剩 alarms
+      state.settings=out;
+      toast('闹钟已保存');
     }catch(err){toast('保存失败：'+err.message)}
   };
 }

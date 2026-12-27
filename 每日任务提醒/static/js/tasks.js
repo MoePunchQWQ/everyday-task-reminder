@@ -74,21 +74,36 @@ async function renderTasks(p){
     const b=$('#btnBulk');if(b)b.textContent=(list.length>0&&list.every(t=>t.done))?'一键取消':'一键完成';
   }
 
-  $('#btnAdd').onclick=async()=>{
+  // 把上方输入框的内容加入当前日期（「添加」与「保存任务」共用，避免输入后直接点保存被静默忽略）
+  async function addTaskFromForm(){
     const content=$('#tContent').value.trim();
-    if(!content){toast('请填写任务内容');return;}
+    if(!content){toast('请填写任务内容');return false;}
     const allDay=$('#tAllDay').checked;
     const s=allDay?'':normTime($('#tStart').value),e=allDay?'':normTime($('#tEnd').value);
-    if(s===null){toast('开始时间无法识别');return;}
-    if(e===null){toast('结束时间无法识别');return;}
+    if(s===null){toast('开始时间无法识别');return false;}
+    if(e===null){toast('结束时间无法识别');return false;}
     const importance=$('#tImportance').value;
-    const list=getTasks(date);
-    list.push({content,start:s,end:e,done:false,allDay,importance,c:impCoef(importance)});
-    await saveTasks();
+    // 用 getDay 创建/取得当天的真实数组：getTasks 在当天尚无记录时返回临时空数组，push 后保存会丢失
+    const day=getDay(date);
+    day.tasks.push({content,start:s,end:e,done:false,allDay,importance,c:impCoef(importance)});
     $('#tContent').value='';$('#tStart').value='';$('#tEnd').value='';$('#tAllDay').checked=false;
-    renderTable();toast('保存成功');$('#tContent').focus();
+    return true;
+  }
+  $('#btnAdd').onclick=async()=>{
+    if(!await addTaskFromForm())return;
+    try{await saveTasks();renderTable();toast('保存成功');$('#tContent').focus()}
+    catch(err){renderTable();toast('保存失败：'+err.message)}
   };
-  $('#btnSave').onclick=async()=>{try{await saveTasks();updateBulk();toast('保存成功')}catch(err){toast('保存失败：'+err.message)}};
+  $('#btnSave').onclick=async()=>{
+    try{
+      // 输入框里还有未点「添加」的内容时一并入库，保存成功即表示新任务已写入
+      if($('#tContent').value.trim()){if(!await addTaskFromForm())return;}
+      await saveTasks();renderTable();toast('保存成功');
+    }catch(err){toast('保存失败：'+err.message)}
+  };
+  ['#tContent','#tStart','#tEnd'].forEach(sel=>{
+    const el=$(sel);if(el)el.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();$('#btnAdd').click();}};
+  });
   $('#btnBulk').onclick=async()=>{
     const list=getTasks(date);
     if(!list.length)return;
@@ -115,7 +130,9 @@ async function renderTasks(p){
       const list=getTasks(date);
       const archived=idx.map(i=>list[i]).filter(Boolean);
       const entries=state.log.entries||[];
-      archived.forEach(t=>entries.push({originalDate:date,archivedAt:new Date().toLocaleString('zh-CN'),content:t.content,start:t.start,end:t.end,done:true}));
+      // 归档时保留来源字段：用于同一规则同一天不重复生成，以及长期任务进度不因清空而倒退
+      archived.forEach(t=>entries.push({originalDate:date,archivedAt:new Date().toLocaleString('zh-CN'),content:t.content,start:t.start,end:t.end,done:true,
+        sourceType:t.sourceType||'',sourceId:t.sourceId||'',sourceDate:t.sourceDate||'',scheduleKey:t.scheduleKey||''}));
       state.log.entries=entries;
       for(let k=idx.length-1;k>=0;k--)list.splice(idx[k],1);
       await api('log','POST',state.log);

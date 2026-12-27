@@ -58,33 +58,8 @@ namespace DesktopReminder {
 '@ -ReferencedAssemblies 'System.Windows.Forms','System.Core','System'
 }
 
-function Get-Settings {
-  $defaults = [pscustomobject]@{
-    displayMode = 'html'; busyFactorA = 0.2; colorByImportance = $true; reminderEnabled = $true; alarms = @()
-    importancePalette = [pscustomobject]@{ base = '#DE7A63'; family = 'cinnabar' }
-  }
-  if (Test-Path $SettingsFile) {
-    try {
-      $s = Get-Content -Raw -Encoding UTF8 $SettingsFile | ConvertFrom-Json
-      if ($s.displayMode -in @('popup','html')) { $defaults.displayMode = [string]$s.displayMode }
-      if ($null -ne $s.busyFactorA) { $defaults.busyFactorA = [double]$s.busyFactorA }
-      if ($null -ne $s.colorByImportance) { $defaults.colorByImportance = [bool]$s.colorByImportance }
-      if ($null -ne $s.reminderEnabled) { $defaults.reminderEnabled = [bool]$s.reminderEnabled }
-      if ($s.alarms) { $defaults.alarms = @($s.alarms) }
-      # 保留前端设置的色系（importancePalette），避免本脚本回写设置时丢失
-      if ($null -ne $s.importancePalette -and [string]$s.importancePalette.base -match '^#[0-9a-fA-F]{6}$') {
-        $pb = ([string]$s.importancePalette.base).ToUpper()
-        $defaults.importancePalette.base = $pb
-        $defaults.importancePalette.family = if ($s.importancePalette.family) { [string]$s.importancePalette.family } else { 'custom' }
-      }
-    } catch { }
-  }
-  return $defaults
-}
-
-function Set-Settings($settings) {
-  $settings | ConvertTo-Json -Depth 8 | Out-File -FilePath $SettingsFile -Encoding UTF8
-}
+# 设置读写统一使用 common.ps1 的 Get-Settings / Set-Settings，
+# 避免本脚本自定义副本漏字段（如 navItems 快捷栏）在闹钟触发回写时被覆盖丢失。
 
 # 重要度文字色（统一在此定义，业务处不硬编码）
 # 五档重要度同色系、按深浅递减（浅色弹窗单独适配的红褐色阶）：由深到浅依次对应
@@ -124,7 +99,8 @@ function Get-State {
 }
 
 function Save-State($s) {
-  $s | ConvertTo-Json -Compress | Out-File -FilePath $StateFile -Encoding UTF8
+  if (Get-Command Write-JsonFileUtf8 -ErrorAction SilentlyContinue) { Write-JsonFileUtf8 $StateFile $s 6 }
+  else { $s | ConvertTo-Json -Compress | Out-File -FilePath $StateFile -Encoding UTF8 }
 }
 
 # 排序键：按开始时间先后；空时间排最后；长期任务排期生成的全天任务固定排末尾。
@@ -497,9 +473,18 @@ function Invoke-Alarms($settings) {
         $changed = $true
       }
     } elseif ($a.type -eq 'scheduled') {
-      if ($a.value -and ($now.ToString('HH:mm') -ge [string]$a.value) -and ($a.lastFiredDate -ne $today)) {
+      # 归一化为 HH:mm 再比较，兼容手工写成 9:05 等未补零格式
+      $rawVal = ([string]$a.value).Trim().Replace('：', ':')
+      $val = ''
+      $vm = [regex]::Match($rawVal, '^(\d{1,2}):(\d{1,2})$')
+      if ($vm.Success) {
+        $vh = [int]$vm.Groups[1].Value; $vmin = [int]$vm.Groups[2].Value
+        if ($vh -le 23 -and $vmin -le 59) { $val = ('{0:00}:{1:00}' -f $vh, $vmin) }
+      }
+      if ($val -and ($now.ToString('HH:mm') -ge $val) -and ($a.lastFiredDate -ne $today)) {
         $fire = $true
         $a.lastFiredDate = $today
+        $a.value = $val
         $changed = $true
       }
     }

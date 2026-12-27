@@ -210,7 +210,9 @@ function normTime(text){
   if(period){
     if(['下午','傍晚','晚上','夜里'].includes(period)&&h<12)h+=12;
     else if(['凌晨','早上','早晨','上午'].includes(period)&&h===12)h=0;
-    else if(period==='中午'&&h<12)h=12;
+    else if(period==='中午'&&h>=1&&h<=5)h+=12;
+    // 晚上/夜里 12 点按次日 00:00 处理（中午 11 点保持 11:00，不误改为 12:00）
+    if(['晚上','夜里'].includes(period)&&h===12)h=0;
   }
   return p2(h)+':'+p2(mi);
 }

@@ -52,7 +52,8 @@ function Get-TasksData {
 
 function Save-TasksData($data) {
   $data.lastUpdated = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
-  $data | ConvertTo-Json -Depth 8 | Out-File -FilePath $script:TasksPath -Encoding UTF8
+  if (Get-Command Write-JsonFileUtf8 -ErrorAction SilentlyContinue) { Write-JsonFileUtf8 $script:TasksPath $data 12 }
+  else { $data | ConvertTo-Json -Depth 8 | Out-File -FilePath $script:TasksPath -Encoding UTF8 }
 }
 
 function Get-LogData {
@@ -67,7 +68,8 @@ function Get-LogData {
 }
 
 function Save-LogData($data) {
-  $data | ConvertTo-Json -Depth 8 | Out-File -FilePath $script:LogPath -Encoding UTF8
+  if (Get-Command Write-JsonFileUtf8 -ErrorAction SilentlyContinue) { Write-JsonFileUtf8 $script:LogPath $data 8 }
+  else { $data | ConvertTo-Json -Depth 8 | Out-File -FilePath $script:LogPath -Encoding UTF8 }
 }
 
 function Get-DayTasks($data, $date) {
@@ -157,7 +159,9 @@ function ConvertTo-Time24([string]$text) {
   if ($period) {
     if ($period -in @('下午','傍晚','晚上','夜里') -and $h -lt 12) { $h += 12 }
     elseif ($period -in @('凌晨','早上','早晨','上午') -and $h -eq 12) { $h = 0 }
-    elseif ($period -eq '中午' -and $h -lt 12) { $h = 12 }
+    elseif ($period -eq '中午' -and $h -ge 1 -and $h -le 5) { $h += 12 }
+    # 晚上/夜里 12 点按次日 00:00；中午 11 点保持 11:00
+    if ($period -in @('晚上','夜里') -and $h -eq 12) { $h = 0 }
   }
   return ('{0:00}:{1:00}' -f $h, $m)
 }
@@ -244,6 +248,10 @@ if ($SelfTest) {
       @{ i='上午9时30分'; o='09:30' },
       @{ i='凌晨1点'; o='01:00' },
       @{ i='中午12点'; o='12:00' },
+      @{ i='中午11点'; o='11:00' },
+      @{ i='中午1点'; o='13:00' },
+      @{ i='晚上12点'; o='00:00' },
+      @{ i='下午12点'; o='12:00' },
       @{ i='十点半'; o='10:30' },
       @{ i='三点二十分'; o='03:20' },
       @{ i='早上9:10'; o='09:10' },
@@ -622,7 +630,9 @@ $script:InitializeRuleTabs = {
   $enCol.Name = 'enabled'; $enCol.HeaderText = '启用'
   [void]$dgvRules.Columns.Add($enCol)
   [void]$dgvRules.Columns.Add('lastCreatedDate', '上次生成日期')
+  [void]$dgvRules.Columns.Add('weekdaysRaw', 'weekdaysRaw')
   $dgvRules.Columns['id'].Visible = $false
+  $dgvRules.Columns['weekdaysRaw'].Visible = $false
   $dgvRules.Columns['content'].Width = 260; $dgvRules.Columns['start'].Width = 90
   $dgvRules.Columns['end'].Width = 90; $dgvRules.Columns['days'].Width = 170
   $dgvRules.Columns['enabled'].Width = 60; $dgvRules.Columns['lastCreatedDate'].Width = 110
@@ -633,7 +643,7 @@ $script:InitializeRuleTabs = {
     $dgvRules.Rows.Clear()
     foreach ($r in @($data.weekly)) {
       [void]$dgvRules.Rows.Add([string]$r.id, [string]$r.content, [string]$r.start, [string]$r.end,
-        (Format-Weekdays $r.weekdays), [bool]$r.enabled, [string]$r.lastCreatedDate)
+        (Format-Weekdays $r.weekdays), [bool]$r.enabled, [string]$r.lastCreatedDate, (@($r.weekdays) -join ','))
     }
   }
   Load-RuleRows
@@ -814,6 +824,10 @@ $script:InitializeRuleTabs = {
       foreach ($t in @($d.tasks)) {
         if ([string]$t.sourceType -eq 'longTerm' -and [string]$t.sourceId -eq $ruleId -and $t.done) { $done++ }
       }
+    }
+    # 清空已完成会归档到任务日志：归档的完成数同样计入，避免进度倒退
+    foreach ($e in @((Get-LogData).entries)) {
+      if ([string]$e.sourceType -eq 'longTerm' -and [string]$e.sourceId -eq $ruleId -and [bool]$e.done) { $done++ }
     }
     return $done
   }
@@ -1022,23 +1036,35 @@ $script:InitializeRuleTabs = {
     }
   }
   Load-KwRows
-  $aiResult = $null
+  $script:aiResult = $null
+  $script:aiParsedText = ''
 
   $btnAiParse.Add_Click({
     try {
-      $aiResult = Invoke-AiParseText -Text $txtAiText.Text -FallbackDate $script:dtp.Value.ToString('yyyy-MM-dd')
-      $lblAiPreview.Text = "摘要：$($aiResult.summary)`r`n关键词：$($aiResult.keywords -join '、')`r`n日期：$($aiResult.date)`r`n时间：$($aiResult.start) - $($aiResult.end)`r`n重要度：$($aiResult.importance)"
+      if ([string]::IsNullOrWhiteSpace($txtAiText.Text)) { throw '请先输入要解析的文字。' }
+      $script:aiResult = Invoke-AiParseText -Text $txtAiText.Text -FallbackDate $script:dtp.Value.ToString('yyyy-MM-dd')
+      $script:aiParsedText = [string]$txtAiText.Text
+      $r = $script:aiResult
+      $lblAiPreview.Text = "摘要：$($r.summary)`r`n关键词：$($r.keywords -join '、')`r`n日期：$($r.date)`r`n时间：$($r.start) - $($r.end)`r`n重要度：$($r.importance)"
     } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '错误') }
   })
   $btnAiCreate.Add_Click({
     try {
-      if (-not $aiResult) { $aiResult = Invoke-AiParseText -Text $txtAiText.Text -FallbackDate $script:dtp.Value.ToString('yyyy-MM-dd') }
+      if ([string]::IsNullOrWhiteSpace($txtAiText.Text)) { throw '请先输入要解析的文字。' }
+      # 文段改动后重新解析，避免使用上一次的过期结果（结果存入脚本作用域，跨点击保留）
+      if ($null -eq $script:aiResult -or [string]$txtAiText.Text -ne [string]$script:aiParsedText) {
+        $script:aiResult = Invoke-AiParseText -Text $txtAiText.Text -FallbackDate $script:dtp.Value.ToString('yyyy-MM-dd')
+        $script:aiParsedText = [string]$txtAiText.Text
+      }
+      $aiResult = $script:aiResult
+      $content = [string]$aiResult.summary
+      if ([string]::IsNullOrWhiteSpace($content)) { throw '解析结果为空，无法创建任务。' }
       $target = [string]$aiResult.date
       if (-not $target) { $target = $script:dtp.Value.ToString('yyyy-MM-dd') }
       $taskData = Get-TasksData
       $list = @(Get-DayTasks $taskData $target)
       $list += [pscustomobject]@{
-        content = [string]$aiResult.summary
+        content = $content
         start   = [string]$aiResult.start
         end     = [string]$aiResult.end
         done    = $false
@@ -1202,7 +1228,7 @@ $script:InitializeRuleTabs = {
       $res = Import-ScheduleToTasks -Schedule $script:schedResult -WeekStart $weekStart
       Load-Day
       try { Load-All } catch { }
-      $weekInfo = if ($res.weekNo -gt 0) { "学期第 $($res.weekNo) 周" } else { '未设置学期起始日，按全部周次导入' }
+      $weekInfo = if ($res.weekNo -gt 0) { "学期第 $($res.weekNo) 周" } elseif ($res.termStartDate) { '目标周早于学期起始周' } else { '未设置学期起始日，按全部周次导入' }
       $lblSchedStatus.Text = "已导入：新增 $($res.created) 条，已存在跳过 $($res.skippedExisting) 条，周次不符过滤 $($res.filteredByWeek) 条（$($res.weekStart) 这一周，$weekInfo）。"
       Show-Toast "已导入 $($res.created) 条课表任务到 $($res.weekStart) 这一周"
     } catch {
@@ -1320,7 +1346,10 @@ $script:InitializeRuleTabs = {
       } else {
         $t = ConvertTo-Time24 $txtAlarmTime.Text
         if (-not $t) { throw '请填写每日定时时间，如 9:5 / 21:30 / 下午3点。' }
-        [void]$dgvAlarms.Rows.Add([guid]::NewGuid().ToString('N'), '每日定时', $t, '', '', $true)
+        # 添加时该时间已过：记为今天已触发，避免保存后立刻补弹，次日起正常提醒
+        $nowAlarm = Get-Date
+        $firedToday = if ($t -le $nowAlarm.ToString('HH:mm')) { $nowAlarm.ToString('yyyy-MM-dd') } else { '' }
+        [void]$dgvAlarms.Rows.Add([guid]::NewGuid().ToString('N'), '每日定时', $t, '', $firedToday, $true)
       }
     } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '错误') }
   })
@@ -1354,7 +1383,7 @@ $script:InitializeRuleTabs = {
       $wd = @()
       for ($i = 0; $i -lt 7; $i++) { if ($dayChecks[$i].Checked) { $wd += ($i + 1) } }
       if ($wd.Count -eq 0) { throw '请至少选择一个星期。' }
-      [void]$dgvRules.Rows.Add([guid]::NewGuid().ToString('N'), $content, $s, $e, (Format-Weekdays $wd), $true, '')
+      [void]$dgvRules.Rows.Add([guid]::NewGuid().ToString('N'), $content, $s, $e, (Format-Weekdays $wd), $true, '', ($wd -join ','))
       $wTxtContent.Clear(); $wTxtStart.Clear(); $wTxtEnd.Clear()
       foreach ($cb in $dayChecks) { $cb.Checked = $false }
       $wTxtContent.Focus()
@@ -1376,10 +1405,22 @@ $script:InitializeRuleTabs = {
       $weekly = @()
       foreach ($row in @($dgvRules.Rows)) {
         if ($row.IsNewRow) { continue }
+        # 星期列显示的是中文“周一 周三”，必须从隐藏的原始数字列读取，避免正则取不到数字导致全部规则被存成空星期
         $dayNums = @()
-        foreach ($m in [regex]::Matches([string]$row.Cells['days'].Value, '\d+')) {
-          $n = [int]$m.Value
-          if ($n -ge 1 -and $n -le 7) { $dayNums += $n }
+        $rawDays = [string]$row.Cells['weekdaysRaw'].Value
+        if ($rawDays) {
+          foreach ($part in ($rawDays -split ',')) {
+            $n = 0
+            if ([int]::TryParse($part.Trim(), [ref]$n) -and $n -ge 1 -and $n -le 7 -and ($dayNums -notcontains $n)) { $dayNums += $n }
+          }
+        }
+        if ($dayNums.Count -eq 0) {
+          $dayText = [string]$row.Cells['days'].Value
+          $dayChars = @('一','二','三','四','五','六','日')
+          foreach ($m in [regex]::Matches($dayText, '[一二三四五六日]')) {
+            $idx = [array]::IndexOf($dayChars, [string]$m.Value) + 1
+            if ($idx -ge 1 -and $idx -le 7 -and ($dayNums -notcontains $idx)) { $dayNums += $idx }
+          }
         }
         $weekly += [pscustomobject]@{
           id = [string]$row.Cells['id'].Value; content = [string]$row.Cells['content'].Value
@@ -1668,11 +1709,16 @@ function Open-ClearDialog {
   $archived = @()
   foreach ($i in $idx) {
     $r = $doneRows[$i]
+    $orig = $r.Tag
     $archived += [pscustomobject]@{
-      content = [string]$r.Cells['content'].Value
-      start   = [string]$r.Cells['start'].Value
-      end     = [string]$r.Cells['end'].Value
-      done    = $true
+      content      = [string]$r.Cells['content'].Value
+      start        = [string]$r.Cells['start'].Value
+      end          = [string]$r.Cells['end'].Value
+      done         = $true
+      sourceType   = $(if ($orig) { [string]$orig.sourceType } else { '' })
+      sourceId     = $(if ($orig) { [string]$orig.sourceId } else { '' })
+      sourceDate   = $(if ($orig) { [string]$orig.sourceDate } else { '' })
+      scheduleKey  = $(if ($orig) { [string]$orig.scheduleKey } else { '' })
     }
   }
   for ($i = $doneRows.Count - 1; $i -ge 0; $i--) {
@@ -1689,6 +1735,10 @@ function Open-ClearDialog {
       start        = $t.start
       end          = $t.end
       done         = $true
+      sourceType   = $t.sourceType
+      sourceId     = $t.sourceId
+      sourceDate   = $t.sourceDate
+      scheduleKey  = $t.scheduleKey
     }
   }
   $log.entries = $entries

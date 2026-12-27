@@ -56,19 +56,30 @@ function Invoke-AiParseText {
   if ($summary -match '^(.{1,60}?)[。！？!?]') { $summary = $Matches[1] }
   elseif ($summary.Length -gt 60) { $summary = $summary.Substring(0, 60) + '…' }
 
-  # 日期：yyyy-MM-dd / yyyy年M月d日 / M月d日 / M-d / 今天 / 明天 / 后天
+  # 日期：yyyy-MM-dd / yyyy年M月d日 / M月d日 / M-d / M/d / M.d / 今天 / 明天 / 后天
+  # 注意排除时间/节次范围（如「下午3-4点」「第1-2节」），避免被误判成 3月4日 / 1月2日
   $date = ''
   $norm = $raw -replace '\s+', ''
   if ($norm -match '(20\d{2})[年\-/\.](\d{1,2})[月\-/\.](\d{1,2})日?') {
     $date = ConvertTo-DateString ($Matches[1] + '-' + $Matches[2] + '-' + $Matches[3])
-  } elseif ($norm -match '(?<!\d)(\d{1,2})[月\-/\.](\d{1,2})日?') {
-    $date = ConvertTo-DateString ($Matches[1] + '-' + $Matches[2])
-  } elseif ($norm -match '今天|今日') {
-    $date = (Get-Date).ToString('yyyy-MM-dd')
-  } elseif ($norm -match '明天|明日') {
-    $date = (Get-Date).AddDays(1).ToString('yyyy-MM-dd')
-  } elseif ($norm -match '后天') {
-    $date = (Get-Date).AddDays(2).ToString('yyyy-MM-dd')
+  }
+  if (-not $date) {
+    foreach ($m in [regex]::Matches($norm, '(?<![\d第周])(\d{1,2})(?:月(\d{1,2})[日号]?|[-/\.](\d{1,2})(?![点时节分\d]|[-~至到]))')) {
+      $mm = [int]$m.Groups[1].Value
+      $dd = if ($m.Groups[2].Success) { $m.Groups[2].Value } else { $m.Groups[3].Value }
+      if ($mm -lt 1 -or $mm -gt 12) { continue }
+      $cand = ConvertTo-DateString ($mm.ToString() + '-' + $dd)
+      if ($cand) { $date = $cand; break }
+    }
+  }
+  if (-not $date) {
+    if ($norm -match '今天|今日') {
+      $date = (Get-Date).ToString('yyyy-MM-dd')
+    } elseif ($norm -match '明天|明日') {
+      $date = (Get-Date).AddDays(1).ToString('yyyy-MM-dd')
+    } elseif ($norm -match '后天') {
+      $date = (Get-Date).AddDays(2).ToString('yyyy-MM-dd')
+    }
   }
   if (-not $date) { $date = [string]$FallbackDate }
 
@@ -109,7 +120,9 @@ function Invoke-AiParseText {
     $h = [int]$parts[0]
     if ($period -in @('下午','傍晚','晚上','夜里') -and $h -lt 12) { $h += 12 }
     elseif ($period -in @('凌晨','早上','早晨','上午') -and $h -eq 12) { $h = 0 }
-    elseif ($period -eq '中午' -and $h -lt 12) { $h = 12 }
+    elseif ($period -eq '中午' -and $h -ge 1 -and $h -le 5) { $h += 12 }
+    # 晚上/夜里 12 点按次日 00:00；中午 11 点保持 11:00
+    if ($period -in @('晚上','夜里') -and $h -eq 12) { $h = 0 }
     return ('{0:00}:{1}' -f $h, $parts[1])
   }
   $start = Fix-AiHour $start

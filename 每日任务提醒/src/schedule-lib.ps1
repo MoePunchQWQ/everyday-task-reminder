@@ -371,6 +371,9 @@ function Save-AiConfigFromPayload {
   }
   if ($null -ne $vIn) {
     $sec = $cfg.vision
+    $oldBaseUrl = ([string]$sec.baseUrl).Trim()
+    $newKeyProvided = $false
+    $keyCleared = $false
     foreach ($field in @('provider', 'baseUrl', 'model', 'apiKeyEnv', 'prompt')) {
       $fp = $vIn.PSObject.Properties[$field]
       if ($fp -and $null -ne $fp.Value) { $sec.$field = ([string]$fp.Value).Trim() }
@@ -388,12 +391,16 @@ function Save-AiConfigFromPayload {
     # API Key：留空或脱敏占位（含 • 或 *）视为保持原值；clearApiKey=true 才清空
     $clear = $vIn.PSObject.Properties['clearApiKey']
     $kp = $vIn.PSObject.Properties['apiKey']
-    if ($clear -and $clear.Value -eq $true) { $sec.apiKey = '' }
+    if ($clear -and $clear.Value -eq $true) { $sec.apiKey = ''; $keyCleared = $true }
     elseif ($kp -and $null -ne $kp.Value) {
       $rawKey = ([string]$kp.Value).Trim()
-      if ($rawKey -and $rawKey -notmatch '[•*]') { $sec.apiKey = $rawKey }
+      if ($rawKey -and $rawKey -notmatch '[•*]') { $sec.apiKey = $rawKey; $newKeyProvided = $true }
     }
     if ($sec.baseUrl -and $sec.baseUrl -notmatch '^https?://') { throw '识别模型的接口地址需以 http:// 或 https:// 开头' }
+    # 接口地址变化且未重新填写 Key：清空旧 Key，避免把已保存的 Key 发往新接口地址
+    if (-not $newKeyProvided -and -not $keyCleared -and ([string]$sec.baseUrl).Trim() -ne $oldBaseUrl) {
+      $sec.apiKey = ''
+    }
   }
   $sp = $Payload.PSObject.Properties['schedule']
   if ($sp -and $sp.Value) {
@@ -935,9 +942,11 @@ function Import-ScheduleToTasks {
     $termStart = ConvertTo-DateStringOrEmpty ([string]$cfg.schedule.termStartDate)
   }
   $weekNo = 0
+  $hasTermStart = $false
   if ($termStart) {
     $termDt = ConvertTo-DateTimeOrNull $termStart
     if ($null -ne $termDt -and $null -ne $mondayDt) {
+      $hasTermStart = $true
       $termMonday = Get-MondayOfDate $termDt
       $diffDays = ($mondayDt - $termMonday).Days
       if ($diffDays -ge 0) { $weekNo = [int][Math]::Floor($diffDays / 7) + 1 }
@@ -957,8 +966,10 @@ function Import-ScheduleToTasks {
   foreach ($c in $courses) {
     $dayNum = [int]$c.dayOfWeek
     if ($dayNum -lt 1 -or $dayNum -gt 7) { $skippedInvalid++; continue }
+    # 已设置学期起始日但目标周早于第 1 周：视为不在学期内，跳过全部课程
+    if ($hasTermStart -and $weekNo -le 0) { $filteredByWeek++; continue }
     $weeks = @($c.weeks)
-    if ($weekNo -gt 0 -and $weeks.Count -gt 0 -and ($weeks -notcontains $weekNo)) { $filteredByWeek++; continue }
+    if ($hasTermStart -and $weeks.Count -gt 0 -and ($weeks -notcontains $weekNo)) { $filteredByWeek++; continue }
     $targetDate = $mondayDt.AddDays($dayNum - 1).ToString('yyyy-MM-dd')
     $dayObj = $null
     foreach ($d in $days) { if ([string]$d.date -eq $targetDate) { $dayObj = $d; break } }
@@ -1001,6 +1012,7 @@ function Import-ScheduleToTasks {
     weekStart = $weekMonday
     weekNo = $weekNo
     termStartDate = $termStart
+    beforeTerm = ($hasTermStart -and $weekNo -le 0)
   }
 }
 
