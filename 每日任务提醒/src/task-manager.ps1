@@ -1294,6 +1294,8 @@ $script:InitializeRuleTabs = {
   $dgvAlarms.Columns['type'].Width = 90; $dgvAlarms.Columns['value'].Width = 100
   $dgvAlarms.Columns['deadline'].Width = 170; $dgvAlarms.Columns['lastFiredDate'].Width = 170
   $dgvAlarms.Columns['enabled'].Width = 70
+  # 只允许通过按钮新增/删除、通过复选框启用/停用，防止手改文本写出非法 deadline 或伪造触发记录
+  foreach ($c in @('id','type','value','deadline','lastFiredDate')) { $dgvAlarms.Columns[$c].ReadOnly = $true }
   foreach ($a in @($curSettings.alarms)) {
     [void]$dgvAlarms.Rows.Add(
       [string]$a.id,
@@ -1321,7 +1323,6 @@ $script:InitializeRuleTabs = {
   $tabAlarm.Controls.Add($lblAlarmHint)
 
   function Save-AlarmsFromGrid {
-    $s = Get-Settings
     $alarms = @()
     foreach ($row in @($dgvAlarms.Rows)) {
       if ($row.IsNewRow) { continue }
@@ -1334,8 +1335,19 @@ $script:InitializeRuleTabs = {
         enabled       = [bool]$row.Cells['enabled'].Value
       }
     }
-    $s.alarms = @($alarms)
-    Set-Settings $s
+    # 只合并 alarms 字段；同时用服务端最新状态回填表格，避免旧快照覆盖常驻进程的触发记录
+    $res = Set-AlarmsInSettings $alarms -PreserveFiredRuntime
+    $dgvAlarms.Rows.Clear()
+    foreach ($a in @($res.alarms)) {
+      [void]$dgvAlarms.Rows.Add(
+        [string]$a.id,
+        $(if ($a.type -eq 'countdown') { '倒计时' } else { '每日定时' }),
+        [string]$a.value,
+        [string]$a.deadline,
+        [string]$a.lastFiredDate,
+        [bool]$a.enabled
+      )
+    }
   }
   $btnAddAlarm.Add_Click({
     try {

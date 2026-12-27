@@ -455,45 +455,62 @@ if ($DemoEvening) {
   exit
 }
 
+function Write-AlarmError([string]$message) {
+  try {
+    $line = '{0} {1}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $message
+    Add-Content -LiteralPath $ErrorLog -Value $line -Encoding UTF8
+  } catch { }
+}
+
 function Invoke-Alarms($settings) {
   $now   = Get-Date
   $today = $now.ToString('yyyy-MM-dd')
-  $changed = $false
   foreach ($a in @($settings.alarms)) {
-    if (-not $a.enabled) { continue }
-    foreach ($p in @('lastFiredDate','deadline','value','type')) {
-      if (-not $a.PSObject.Properties[$p]) { $a | Add-Member -NotePropertyName $p -NotePropertyValue '' }
-    }
-    $fire = $false
-    if ($a.type -eq 'countdown') {
-      if ($a.deadline -and ([datetime]::Parse([string]$a.deadline) -le $now) -and (-not $a.lastFiredDate)) {
-        $fire = $true
-        $a.lastFiredDate = $now.ToString('yyyy-MM-dd HH:mm:ss')
-        $a.enabled = $false
-        $changed = $true
+    if (-not $a) { continue }
+    try {
+      if (-not $a.enabled) { continue }
+      foreach ($p in @('lastFiredDate','deadline','value','type')) {
+        if (-not $a.PSObject.Properties[$p]) { $a | Add-Member -NotePropertyName $p -NotePropertyValue '' }
       }
-    } elseif ($a.type -eq 'scheduled') {
-      # 归一化为 HH:mm 再比较，兼容手工写成 9:05 等未补零格式
-      $rawVal = ([string]$a.value).Trim().Replace('：', ':')
-      $val = ''
-      $vm = [regex]::Match($rawVal, '^(\d{1,2}):(\d{1,2})$')
-      if ($vm.Success) {
-        $vh = [int]$vm.Groups[1].Value; $vmin = [int]$vm.Groups[2].Value
-        if ($vh -le 23 -and $vmin -le 59) { $val = ('{0:00}:{1:00}' -f $vh, $vmin) }
+      $fire = $false
+      $firedDate = ''
+      $valueNorm = ''
+      $disable = $false
+      if ($a.type -eq 'countdown') {
+        $deadline = [string]$a.deadline
+        $deadlineDt = Parse-AlarmDeadline $deadline
+        if ($deadline -and $null -eq $deadlineDt) { throw "倒计时到期时间格式不合法：$deadline" }
+        if ($deadlineDt -and ($deadlineDt -le $now) -and (-not $a.lastFiredDate)) {
+          $fire = $true
+          $firedDate = $now.ToString('yyyy-MM-dd HH:mm:ss')
+          $disable = $true
+        }
+      } elseif ($a.type -eq 'scheduled') {
+        # 归一化为 HH:mm 再比较，兼容手工写成 9:05 等未补零格式
+        $rawVal = ([string]$a.value).Trim().Replace('：', ':')
+        $val = ''
+        $vm = [regex]::Match($rawVal, '^(\d{1,2}):(\d{1,2})$')
+        if ($vm.Success) {
+          $vh = [int]$vm.Groups[1].Value; $vmin = [int]$vm.Groups[2].Value
+          if ($vh -le 23 -and $vmin -le 59) { $val = ('{0:00}:{1:00}' -f $vh, $vmin) }
+        }
+        if ($val -and ($now.ToString('HH:mm') -ge $val) -and ($a.lastFiredDate -ne $today)) {
+          $fire = $true
+          $firedDate = $today
+          $valueNorm = $val
+        }
       }
-      if ($val -and ($now.ToString('HH:mm') -ge $val) -and ($a.lastFiredDate -ne $today)) {
-        $fire = $true
-        $a.lastFiredDate = $today
-        $a.value = $val
-        $changed = $true
+      if ($fire) {
+        # 先落盘触发状态再弹窗：即使弹窗失败或进程意外退出，也不会每 15 秒重复触发
+        [void](Set-AlarmFiredState -Id ([string]$a.id) -LastFiredDate $firedDate -NormalizedValue $valueNorm -Disable:$disable)
+        $title = if ($a.type -eq 'countdown') { "定时提醒 · 倒计时 $($a.value) 分钟" } else { "定时提醒 · $($a.value)" }
+        Invoke-Reminder -Title $title -Tasks (Get-DayTasks $today) -ShowOpenButton -TargetDate $today
       }
-    }
-    if ($fire) {
-      $title = if ($a.type -eq 'countdown') { "定时提醒 · 倒计时 $($a.value) 分钟" } else { "定时提醒 · $($a.value)" }
-      Invoke-Reminder -Title $title -Tasks (Get-DayTasks $today) -ShowOpenButton -TargetDate $today
+    } catch {
+      # 单条闹钟异常不得影响其余闹钟与早/晚提醒
+      Write-AlarmError ("闹钟处理失败（id=$($a.id)）：" + $_.Exception.Message)
     }
   }
-  if ($changed) { Set-Settings $settings }
 }
 
 $mutex = New-Object System.Threading.Mutex($false, 'Local\DesktopReminder')
@@ -519,7 +536,10 @@ while ($true) {
     # 但循环任务生成与长期排期照常执行，保证数据不断档；重新开启后当天未提醒的会自动补发。
     if ($settings.reminderEnabled) {
       # 闹钟异常不得影响早/晚提醒
-      if (@($settings.alarms).Count -gt 0) { try { Invoke-Alarms $settings } catch { } }
+      if (@($settings.alarms).Count -gt 0) {
+        try { Invoke-Alarms $settings }
+        catch { Write-AlarmError ("闹钟检查失败：" + $_.Exception.Message) }
+      }
       if ($now.Hour -eq 23 -and $state.lastEveningDate -ne $today) { Invoke-Evening; continue }
       if ($state.lastMorningDate -ne $today) { Invoke-Morning; continue }
     }

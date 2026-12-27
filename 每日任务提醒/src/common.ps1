@@ -211,3 +211,116 @@ function Save-Settings($settings) {
 
 # 兼容旧调用名
 function Set-Settings($settings) { Save-Settings $settings }
+
+# ---------- 闹钟专用读写（跨进程互斥 + 字段级合并） ----------
+# 闹钟状态由常驻进程、桌面任务管理与网页三方共享，统一走本段函数：
+# 只合并 settings.json 的 alarms 字段，避免整份 settings 互相覆盖导致触发状态回滚。
+$script:SettingsMutexName = 'Local\TaskReminderSettings'
+
+function Invoke-SettingsLocked([scriptblock]$Action) {
+  $mtx = New-Object System.Threading.Mutex($false, $script:SettingsMutexName)
+  try {
+    if (-not $mtx.WaitOne(10000)) { throw '设置文件正被其他进程写入，请稍后重试' }
+    try { return & $Action }
+    finally { $mtx.ReleaseMutex() }
+  } finally { $mtx.Dispose() }
+}
+
+$script:AlarmDeadlineFormats = [string[]]@('yyyy-MM-dd HH:mm:ss', 'yyyy-MM-dd HH:mm', 'yyyy-MM-ddTHH:mm:ss', 'yyyy-MM-ddTHH:mm')
+
+function Parse-AlarmDeadline([string]$text) {
+  if ([string]::IsNullOrWhiteSpace($text)) { return $null }
+  $dt = [datetime]::MinValue
+  if ([datetime]::TryParseExact(([string]$text).Trim(), $script:AlarmDeadlineFormats, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$dt)) {
+    return $dt
+  }
+  return $null
+}
+
+function Test-AlarmDeadline([string]$text) { return ($null -ne (Parse-AlarmDeadline $text)) }
+
+# 校验并规范化单条闹钟；非法数据就地抛错，避免写入后让常驻进程解析失败
+function Normalize-AlarmRecord($a) {
+  if ($null -eq $a) { throw '闹钟数据为空' }
+  $id = [string]$a.id
+  if ([string]::IsNullOrWhiteSpace($id)) { $id = [guid]::NewGuid().ToString('N') }
+  $type = [string]$a.type
+  if ($type -notin @('countdown', 'scheduled')) { throw "未知的闹钟类型：$type" }
+  $value = [string]$a.value
+  $deadline = [string]$a.deadline
+  if ($type -eq 'countdown') {
+    $mins = 0
+    if (-not [int]::TryParse($value, [ref]$mins) -or $mins -lt 1 -or $mins -gt 1440) { throw "倒计时分钟数需为 1~1440：$value" }
+    if (-not (Test-AlarmDeadline $deadline)) { throw "倒计时到期时间格式不合法：$deadline" }
+    $value = [string]$mins
+  } else {
+    $m = [regex]::Match($value.Trim().Replace('：', ':'), '^(\d{1,2}):(\d{1,2})$')
+    if (-not $m.Success) { throw "每日定时时间格式不合法：$value" }
+    $vh = [int]$m.Groups[1].Value; $vmin = [int]$m.Groups[2].Value
+    if ($vh -gt 23 -or $vmin -gt 59) { throw "每日定时时间超出范围：$value" }
+    $value = ('{0:00}:{1:00}' -f $vh, $vmin)
+    $deadline = ''
+  }
+  $enabled = if ($a.enabled -is [string]) { ($a.enabled.Trim() -notin @('false', '0', '')) } else { [bool]$a.enabled }
+  return [pscustomobject]@{
+    id            = $id
+    type          = $type
+    value         = $value
+    deadline      = $deadline
+    lastFiredDate = [string]$a.lastFiredDate
+    enabled       = $enabled
+  }
+}
+
+function Get-AlarmsFromSettings {
+  return Invoke-SettingsLocked {
+    $s = Get-Settings
+    return [pscustomobject]@{ ok = $true; alarms = @($s.alarms) }
+  }
+}
+
+# 按 id 合并闹钟；已触发的倒计时不允许被旧页面快照重新启用或清空触发时间
+function Set-AlarmsInSettings($alarms, [switch]$PreserveFiredRuntime) {
+  if ($null -eq $alarms) { throw '缺少 alarms 数据' }
+  return Invoke-SettingsLocked {
+    $s = Get-Settings
+    $oldById = @{}
+    foreach ($o in @($s.alarms)) { if ($o -and $o.id) { $oldById[[string]$o.id] = $o } }
+    $out = @()
+    foreach ($a in @($alarms)) {
+      $norm = Normalize-AlarmRecord $a
+      if ($PreserveFiredRuntime -and $oldById.ContainsKey($norm.id)) {
+        $old = $oldById[$norm.id]
+        if ($norm.type -eq 'countdown' -and [string]$old.lastFiredDate) {
+          if (-not [string]$norm.lastFiredDate) { $norm.lastFiredDate = [string]$old.lastFiredDate }
+          if ($norm.enabled -and -not [bool]$old.enabled) { $norm.enabled = $false }
+        } elseif ($norm.type -eq 'scheduled' -and -not [string]$norm.lastFiredDate -and [string]$old.lastFiredDate -and $norm.value -eq [string]$old.value) {
+          $norm.lastFiredDate = [string]$old.lastFiredDate
+        }
+      }
+      $out += $norm
+    }
+    $s.alarms = @($out)
+    Save-Settings $s
+    return [pscustomobject]@{ ok = $true; alarms = @($out) }
+  }
+}
+
+# 常驻进程触发闹钟后立即落盘单条状态，不写回整份 settings
+function Set-AlarmFiredState([string]$id, [string]$lastFiredDate, [string]$normalizedValue = '', [switch]$Disable) {
+  return Invoke-SettingsLocked {
+    $s = Get-Settings
+    $hit = $false
+    foreach ($a in @($s.alarms)) {
+      if ($a -and [string]$a.id -eq $id) {
+        $a.lastFiredDate = $lastFiredDate
+        if ($Disable) { $a.enabled = $false }
+        if ($normalizedValue) { $a.value = $normalizedValue }
+        $hit = $true
+        break
+      }
+    }
+    if ($hit) { Save-Settings $s }
+    return [pscustomobject]@{ ok = $hit }
+  }
+}

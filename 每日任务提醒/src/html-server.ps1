@@ -211,8 +211,29 @@ while ($true) {
       Write-Resp $ctx 200 (Read-TextFileSafe $SettingsFile '{"displayMode":"html","busyFactorA":0.2,"colorByImportance":true,"reminderEnabled":true,"alarms":[]}')
     }
     elseif ($path -eq '/api/settings' -and $method -eq 'POST') {
-      Write-ValidatedJsonFile $SettingsFile (Read-Body $ctx.Request)
+      $text = Read-Body $ctx.Request
+      try { $null = $text | ConvertFrom-Json } catch { throw '提交的数据不是合法 JSON' }
+      # 设置页不编辑闹钟：写回整份 settings 时始终保留服务端当前 alarms，避免常驻进程/闹钟页的触发状态被旧快照回滚
+      [void](Invoke-SettingsLocked {
+        $incoming = $text | ConvertFrom-Json
+        $cur = Get-Settings
+        if ($incoming.PSObject.Properties['alarms']) { $incoming.alarms = @($cur.alarms) }
+        else { $incoming | Add-Member -NotePropertyName alarms -NotePropertyValue @($cur.alarms) -Force }
+        Save-Settings $incoming
+        return $true
+      })
       Write-Resp $ctx 200 '{"ok":true}'
+    }
+    elseif ($path -eq '/api/alarms' -and $method -eq 'GET') {
+      Write-JsonResp $ctx 200 (Get-AlarmsFromSettings) 12
+    }
+    elseif ($path -eq '/api/alarms' -and $method -eq 'POST') {
+      $req = Read-JsonBody $ctx.Request
+      $list = if ($req -and $null -ne $req.alarms) { $req.alarms } elseif ($req -is [array]) { $req } else { throw '缺少 alarms 数据' }
+      $status = 200
+      try { $res = Set-AlarmsInSettings $list -PreserveFiredRuntime }
+      catch { $status = 400; $res = [pscustomobject]@{ ok = $false; error = $_.Exception.Message } }
+      Write-JsonResp $ctx $status $res 12
     }
     elseif ($path -eq '/api/log' -and $method -eq 'GET') {
       Write-Resp $ctx 200 (Read-TextFileSafe $LogFile '{"schemaVersion":1,"entries":[]}')

@@ -1,7 +1,8 @@
 // ---------- 独立页：定时闹钟 ----------
 async function renderAlarmsPage(p){
-  await loadSettings();
-  const alarms=JSON.parse(JSON.stringify((state.settings&&state.settings.alarms)||[]));
+  // 闹钟状态由常驻进程实时写入，独立拉取并绕过 settings 页面缓存
+  const latest=await api('alarms');
+  const alarms=JSON.parse(JSON.stringify(latest.alarms||[]));
   $('#view').innerHTML='<div class="card" id="cardAlarm">'+
     '<div class="hd">定时闹钟</div>'+
     '<div class="bd">'+
@@ -42,11 +43,11 @@ async function renderAlarmsPage(p){
   };
   $('#aSave').onclick=async()=>{
     try{
-      const out=JSON.parse(JSON.stringify(state.settings||{}));
-      out.alarms=JSON.parse(JSON.stringify(alarms));
-      await api('settings','POST',out);
-      // 保存后同步内存设置，避免再次保存时以空对象覆盖 settings.json 只剩 alarms
-      state.settings=out;
+      // 仅提交 alarms 字段；服务端合并回 settings.json 并保护已触发的闹钟状态
+      const res=await api('alarms','POST',{alarms:JSON.parse(JSON.stringify(alarms))});
+      alarms.splice(0,alarms.length,...JSON.parse(JSON.stringify(res.alarms||[])));
+      resetCache('settings');
+      renderAlarms();
       toast('闹钟已保存');
     }catch(err){toast('保存失败：'+err.message)}
   };
