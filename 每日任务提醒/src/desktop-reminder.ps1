@@ -61,7 +61,7 @@ namespace DesktopReminder {
 function Get-Settings {
   $defaults = [pscustomobject]@{
     displayMode = 'html'; busyFactorA = 0.2; colorByImportance = $true; reminderEnabled = $true; alarms = @()
-    importanceColors = [pscustomobject]@{ high = '#E39B8E'; mid = '#D9BE8C'; low = '#93A694' }
+    importancePalette = [pscustomobject]@{ base = '#DE7A63'; family = 'cinnabar' }
   }
   if (Test-Path $SettingsFile) {
     try {
@@ -71,12 +71,11 @@ function Get-Settings {
       if ($null -ne $s.colorByImportance) { $defaults.colorByImportance = [bool]$s.colorByImportance }
       if ($null -ne $s.reminderEnabled) { $defaults.reminderEnabled = [bool]$s.reminderEnabled }
       if ($s.alarms) { $defaults.alarms = @($s.alarms) }
-      # 保留前端配置的字体颜色等字段，避免本脚本回写设置时丢失
-      if ($null -ne $s.importanceColors) {
-        $ic = $s.importanceColors
-        if ([string]$ic.high -match '^#[0-9a-fA-F]{6}$') { $defaults.importanceColors.high = [string]$ic.high }
-        if ([string]$ic.mid  -match '^#[0-9a-fA-F]{6}$') { $defaults.importanceColors.mid  = [string]$ic.mid }
-        if ([string]$ic.low  -match '^#[0-9a-fA-F]{6}$') { $defaults.importanceColors.low  = [string]$ic.low }
+      # 保留前端设置的色系（importancePalette），避免本脚本回写设置时丢失
+      if ($null -ne $s.importancePalette -and [string]$s.importancePalette.base -match '^#[0-9a-fA-F]{6}$') {
+        $pb = ([string]$s.importancePalette.base).ToUpper()
+        $defaults.importancePalette.base = $pb
+        $defaults.importancePalette.family = if ($s.importancePalette.family) { [string]$s.importancePalette.family } else { 'custom' }
       }
     } catch { }
   }
@@ -88,16 +87,29 @@ function Set-Settings($settings) {
 }
 
 # 重要度文字色（统一在此定义，业务处不硬编码）
-# 与 HTML 版一致：5 档重要度合并为 3 档显示色 —— 红=十分重要紧急，琥珀=一般，灰=可以放弃
-$script:ImpUrgent = [System.Drawing.Color]::FromArgb(163, 43, 31)
-$script:ImpMedium = [System.Drawing.Color]::FromArgb(150, 100, 24)
-$script:ImpLow    = [System.Drawing.Color]::FromArgb(128, 126, 120)
+# 五档重要度同色系、按深浅递减（浅色弹窗单独适配的红褐色阶）：由深到浅依次对应
+# 紧急重要 → 紧急不重要 → 不紧急重要 → 一般 → 不紧急不重要
+$script:ImpShades = @(
+  [System.Drawing.Color]::FromArgb(143, 51, 30),
+  [System.Drawing.Color]::FromArgb(163, 68, 46),
+  [System.Drawing.Color]::FromArgb(178, 84, 64),
+  [System.Drawing.Color]::FromArgb(170, 98, 82),
+  [System.Drawing.Color]::FromArgb(183, 145, 137)
+)
 function Get-PopupImportanceColor($label, [bool]$enabled) {
-  if (-not $enabled) { return [System.Drawing.Color]::FromArgb(44, 44, 42) }
-  $c = Get-ImportanceCoefficient $label
-  if ($c -ge 1) { return $script:ImpUrgent }
-  if ($c -le 0.25) { return $script:ImpLow }
-  return $script:ImpMedium
+  $default = [System.Drawing.Color]::FromArgb(44, 44, 42)
+  if (-not $enabled) { return $default }
+  $name = [string]$label
+  if ($name -eq '紧急重要') { return $script:ImpShades[0] }
+  if ($name -eq '紧急不重要') { return $script:ImpShades[1] }
+  if ($name -eq '不紧急重要') { return $script:ImpShades[2] }
+  if ($name -eq '一般') { return $script:ImpShades[3] }
+  if ($name -eq '不紧急不重要') { return $script:ImpShades[4] }
+  # 未知标签按权重兜底
+  $c = Get-ImportanceCoefficient $name
+  if ($c -ge 1) { return $script:ImpShades[0] }
+  if ($c -le 0.25) { return $script:ImpShades[4] }
+  return $script:ImpShades[3]
 }
 
 function Get-State {

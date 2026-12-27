@@ -83,46 +83,86 @@ function importanceOptions(selected){
   return IMPORTANCES.map(x=>'<option value="'+x[0]+'"'+(x[0]===(selected||'一般')?' selected':'')+'>'+x[0]+'</option>').join('');
 }
 function impCoef(label){const hit=IMPORTANCES.find(x=>x[0]===label);return hit?hit[1]:0.5}
-// ---------- 任务文字颜色：5 档重要度合并为 3 档字体颜色 ----------
-// 与 common.ps1 的 Get-DefaultImportanceColors、app.css 的 --imp-high/mid/low 保持一致：
-// 「紧急重要」→ high；「紧急不重要 / 不紧急重要 / 一般」→ mid；「不紧急不重要」→ low。
-// 排期与加权仍用 impCoef 的原 5 档权重，配色只影响显示。
-const IMP_TIERS=[
-  {key:'high',label:'十分重要紧急',desc:'紧急重要（权重 1）',def:'#E39B8E'},
-  {key:'mid', label:'一般',        desc:'紧急不重要 / 不紧急重要 / 一般',def:'#D9BE8C'},
-  {key:'low', label:'可以放弃',    desc:'不紧急不重要（权重 0.25）',def:'#93A694'}
+// ---------- 任务文字颜色：5 档重要度，同一色系按深浅区分 ----------
+// 五种重要度从高到低依次变淡：第 1 档最浓最醒目，第 5 档最淡最弱化。
+// 用户只选色系（色系基色），5 档深浅由程序自动生成；排期与加权仍用 impCoef 的原权重。
+const IMP_LEVELS=[
+  {n:1,label:'紧急重要',   desc:'第 1 档 · 最浓'},
+  {n:2,label:'紧急不重要', desc:'第 2 档 · 较浓'},
+  {n:3,label:'不紧急重要', desc:'第 3 档 · 中等'},
+  {n:4,label:'一般',       desc:'第 4 档 · 较淡'},
+  {n:5,label:'不紧急不重要',desc:'第 5 档 · 最淡'}
 ];
+const IMP_PALETTES=[
+  {id:'cinnabar',name:'朱砂',base:'#DE7A63'},
+  {id:'amber',   name:'琥珀',base:'#D9A84E'},
+  {id:'jade',    name:'松绿',base:'#7DB98D'},
+  {id:'slate',   name:'黛蓝',base:'#7FA3D4'},
+  {id:'violet',  name:'藕紫',base:'#B08CD4'},
+  {id:'celadon', name:'青瓷',base:'#6DBDB8'}
+];
+const DEFAULT_IMP_PALETTE=IMP_PALETTES[0];
 function isHexColor(v){return /^#[0-9a-fA-F]{6}$/.test(String(v||''))}
-// 读取当前三档配色（settings.importanceColors），非法值回退默认色
-function impColors(){
-  const saved=(state.settings&&state.settings.importanceColors)||{};
-  const out={};
-  IMP_TIERS.forEach(t=>{out[t.key]=isHexColor(saved[t.key])?String(saved[t.key]).toUpperCase():t.def});
-  return out;
+function impPalette(){
+  const raw=(state.settings&&state.settings.importancePalette)||{};
+  const base=isHexColor(raw.base)?raw.base.toUpperCase():DEFAULT_IMP_PALETTE.base;
+  const hit=IMP_PALETTES.find(p=>p.base.toUpperCase()===base);
+  return {id:hit?hit.id:'custom',name:hit?hit.name:'自定义',base};
 }
-function impTierKey(label){
-  const c=impCoef(label==='十分重要紧急'?'紧急重要':label);
-  return c>=1?'high':(c<=0.25?'low':'mid');
+function hexToHsl(hex){
+  const n=parseInt(hex.slice(1),16),r=((n>>16)&255)/255,g=((n>>8)&255)/255,b=(n&255)/255;
+  const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn,l=(mx+mn)/2;
+  let h=0,s=0;
+  if(d){s=l>0.5?d/(2-mx-mn):d/(mx+mn);h=mx===r?((g-b)/d+(g<b?6:0)):mx===g?((b-r)/d+2):((r-g)/d+4);h/=6}
+  return [h*360,s,l];
 }
-function hexToRgba(hex,a){
-  const n=parseInt(hex.slice(1),16);
-  return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+a+')';
+function hslToRgb(h,s,l){
+  h=((h%360)+360)%360/360;
+  const q=l<0.5?l*(1+s):l+s-l*s,p=2*l-q;
+  const f=t=>{t=(t+1)%1;return t<1/6?p+(q-p)*6*t:t<1/2?q:t<2/3?p+(q-p)*(2/3-t)*6:p};
+  return [Math.round(f(h+1/3)*255),Math.round(f(h)*255),Math.round(f(h-1/3)*255)];
 }
-// 把三档颜色写入 :root 的 --imp-high/mid/low 与标签底色变量；不传参或传部分字段时回退已保存配色/默认色
-function applyImportanceColors(colors){
-  const cur=impColors(),st=document.documentElement.style;
-  IMP_TIERS.forEach(t=>{
-    const v=(colors&&typeof colors==='object'&&isHexColor(colors[t.key]))?String(colors[t.key]).toUpperCase():cur[t.key];
-    st.setProperty('--imp-'+t.key,v);
-    st.setProperty('--imp-'+t.key+'-bg',hexToRgba(v,0.15));
+// 深浅档位参数：饱和度递减 + 明度微升 + 透明度递减，在深色纸纹上呈现「浓→淡→弱化」的层次
+const IMP_SHADE_STOPS=[
+  {s:1.00,l:0.000,a:1.00},
+  {s:0.86,l:0.020,a:0.94},
+  {s:0.72,l:0.045,a:0.86},
+  {s:0.58,l:0.075,a:0.76},
+  {s:0.44,l:0.110,a:0.66}
+];
+// 由色系基色生成 5 档颜色：[{rgb:[r,g,b],rgba:'rgba(...)',solid:'#RRGGBB'}, ...]
+function impRamp(baseHex){
+  const [h,s,l]=hexToHsl(isHexColor(baseHex)?baseHex:DEFAULT_IMP_PALETTE.base);
+  const s0=Math.max(0.15,Math.min(0.92,s));
+  const l0=Math.max(0.56,Math.min(0.72,l));
+  const hx=v=>('0'+v.toString(16)).slice(-2);
+  return IMP_SHADE_STOPS.map(st=>{
+    const rgb=hslToRgb(h,s0*st.s,Math.max(0,Math.min(0.9,l0+st.l)));
+    return {rgb,rgba:'rgba('+rgb.join(',')+','+st.a+')',solid:'#'+rgb.map(hx).join('').toUpperCase()};
   });
 }
-// 仅拿到权重时的映射（0.75 / 0.5 均归入 mid）
-function impClass(c){const n=Number(c);return n>=1?'imp-high':(n<=0.25?'imp-low':'imp-mid')}
-function impBadgeClass(label){return 'imp-'+impTierKey(label)}
+function impLevelNumber(label){
+  const hit=IMP_LEVELS.find(x=>x.label===(label||'一般'));
+  return hit?hit.n:4;
+}
+// 把 5 档颜色写入 :root 的 --imp-1..5 与标签底色变量；不传参时读取已保存色系
+function applyImportanceColors(baseHex){
+  const base=isHexColor(baseHex)?baseHex.toUpperCase():impPalette().base;
+  const ramp=impRamp(base),st=document.documentElement.style;
+  ramp.forEach((c,i)=>{
+    st.setProperty('--imp-'+(i+1),c.rgba);
+    st.setProperty('--imp-'+(i+1)+'-bg','rgba('+c.rgb.join(',')+',0.16)');
+  });
+}
+// 仅拿到权重时的兜底映射（0.75 两档按第 2 档处理）
+function impClass(c){return 'imp-'+(c>=1?1:(c>=0.75?2:(c>=0.5?4:5)))}
+function impBadgeClass(label){
+  if(state.settings&&state.settings.colorByImportance===false)return '';
+  return 'imp-'+impLevelNumber(label);
+}
 function impTextClass(label){
   if(state.settings&&state.settings.colorByImportance===false)return '';
-  return 'imp-text-'+impTierKey(label);
+  return 'imp-text-'+impLevelNumber(label);
 }
 
 // ---------- 时间规范化：与桌面版规则一致 ----------

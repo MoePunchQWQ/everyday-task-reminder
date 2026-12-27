@@ -93,10 +93,9 @@ async function renderLongTerm(p){
     const rs=(state.recurring&&state.recurring.longTerm)||[];
     const tb=$('#lTable tbody');
     tb.innerHTML=rs.length?rs.map((r,i)=>{
-      const c=impCoef(r.importance||'一般');
       return '<tr data-i="'+i+'"><td>'+esc(r.content)+'</td><td>'+esc(r.start)+' → '+esc(r.end)+'</td>'+
         '<td><span class="progress-num">'+esc(longProgress(r))+'</span></td>'+
-        '<td><span class="badge '+impClass(c)+'">'+esc(r.importance||'一般')+'</span></td><td>'+esc(longDays(r))+'</td>'+
+        '<td><span class="badge '+impBadgeClass(r.importance||'一般')+'">'+esc(r.importance||'一般')+'</span></td><td>'+esc(longDays(r))+'</td>'+
         '<td><input type="checkbox" class="lEn" data-i="'+i+'" '+(r.enabled?'checked':'')+'></td><td>'+esc(r.lastScheduledDate||'—')+'</td></tr>';
     }).join(''):'<tr><td colspan="7" class="empty">（暂无长期任务）</td></tr>';
     $$('.lEn',tb).forEach(c=>c.onchange=()=>{const r=state.recurring.longTerm[+c.dataset.i];if(r)r.enabled=c.checked});

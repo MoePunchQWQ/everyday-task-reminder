@@ -4,25 +4,34 @@ async function renderSettings(){
   const s=state.settings;
   const def={displayMode:'html',busyFactorA:0.2,reminderEnabled:true,alarms:[]};
   const v=k=>(s[k]!==undefined&&s[k]!==null)?s[k]:def[k];
-  // 任务文字颜色：三种分类配色 + 实时预览
-  const impNow=impColors();
+  // 任务文字颜色：五档重要度 + 单色系深浅渐变（只选色系，深浅自动生成）
+  const pal=impPalette();
+  let curBase=pal.base;
   const colorByImp=s.colorByImportance!==false;
+  const palButton=p=>{
+    const ramp=impRamp(p.base);
+    return '<button type="button" class="pal-btn'+(pal.id===p.id?' active':'')+'" data-pal="'+p.id+'" data-base="'+p.base+'" title="使用「'+p.name+'」色系">'+
+      '<span class="pal-dots">'+ramp.map(c=>'<i style="background:'+c.rgba+'"></i>').join('')+'</span>'+p.name+'</button>';
+  };
+  const customPal='<label class="pal-btn pal-custom'+(pal.id==='custom'?' active':'')+'" data-pal="custom" title="自定义色系：点击选一个颜色作为色系基色">'+
+    '<span class="pal-custom-mark" style="'+(pal.id==='custom'?('background:'+pal.base+';border-style:solid'):'')+'"></span>自定义'+
+    '<input type="color" id="impCustomColor" value="'+pal.base+'" aria-label="自定义色系基色"></label>';
+  const pvSample={'紧急重要':'赶在截止前提交课程报告','紧急不重要':'回复群里的临时通知','不紧急重要':'整理课堂笔记并完成课后练习','一般':'取快递、整理桌面','不紧急不重要':'刷刷资讯、整理收藏夹'};
+  const pvTime=['08:00','10:30','14:00','16:30','21:00'];
+  const pvRows=IMP_LEVELS.map(lv=>
+    '<div class="pv-item"><span class="pv-time">'+pvTime[lv.n-1]+'</span>'+
+    '<span class="imp-text-'+lv.n+'">'+lv.label+'：'+pvSample[lv.label]+'</span>'+
+    '<span class="badge imp-'+lv.n+'">'+lv.label+'</span>'+
+    '<span class="pv-lv">'+lv.desc+'</span></div>').join('');
   const colorFieldset='<fieldset><legend>任务文字颜色</legend>'+
     '<div class="form-line"><label style="min-width:auto"><input type="checkbox" id="s_color" '+(colorByImp?'checked':'')+'> <b>按重要程度给任务文字上色</b></label>'+
       '<span class="hint" style="margin:0">默认开启；关闭后任务内容统一恢复默认文字色，重要度标签仍保留</span></div>'+
-    '<div class="color-grid">'+IMP_TIERS.map(t=>
-      '<div class="color-item"><span class="ci-dot" data-dot="'+t.key+'" style="background:'+impNow[t.key]+'"></span>'+
-        '<div class="ci-text"><b>'+t.label+'</b><span>'+t.desc+'</span></div>'+
-        '<input type="color" class="impColor" data-tier="'+t.key+'" value="'+impNow[t.key]+'" title="选择「'+t.label+'」的文字颜色" aria-label="'+t.label+'文字颜色">'+
-      '</div>').join('')+'</div>'+
-    '<div class="imp-preview'+(colorByImp?'':' off')+'" id="impPreview">'+
-      '<div class="pv-item"><span class="pv-time">08:00</span><span class="imp-text-high">十分重要紧急：赶在截止前提交课程报告</span><span class="badge imp-high">紧急重要</span></div>'+
-      '<div class="pv-item"><span class="pv-time">14:00</span><span class="imp-text-mid">一般：整理课堂笔记并完成课后练习</span><span class="badge imp-mid">一般</span></div>'+
-      '<div class="pv-item"><span class="pv-time">21:00</span><span class="imp-text-low">可以放弃：刷刷资讯、整理收藏夹</span><span class="badge imp-low">不紧急不重要</span></div>'+
-    '</div>'+
-    '<div class="row" style="margin-bottom:2px"><button type="button" class="btn sm" id="btnResetImpColors">恢复默认配色</button>'+
-      '<span class="hint" style="margin:0">点选色块即可实时预览，松手自动保存；三类文字与下方示例同步变色</span></div>'+
-    '<p class="hint">分类规则：数据仍保留原有 5 档重要度，显示时合并为 3 种字体颜色——「紧急重要」＝十分重要紧急；「紧急不重要 / 不紧急重要 / 一般」＝一般；「不紧急不重要」＝可以放弃。排期与加权仍按原 5 档权重计算，历史任务无需改动。</p>'+
+    '<div class="pk-label">选择色系<span>同一色系内自动分出 5 档深浅，越重要越浓、越次要越淡</span></div>'+
+    '<div class="pal-row" id="palRow">'+IMP_PALETTES.map(palButton).join('')+customPal+'</div>'+
+    '<div class="imp-preview'+(colorByImp?'':' off')+'" id="impPreview">'+pvRows+'</div>'+
+    '<div class="row" style="margin-bottom:2px"><button type="button" class="btn sm" id="btnResetImpColors">恢复默认色系</button>'+
+      '<span class="hint" style="margin:0">点选色系立即生效并自动保存；「自定义」可点开调色盘任选一个基色</span></div>'+
+    '<p class="hint">配色规则：五种重要度共用所选色系，按「紧急重要 → 紧急不重要 → 不紧急重要 → 一般 → 不紧急不重要」从第 1 档（最浓）到第 5 档（最淡）依次减弱；数据权重与排期规则保持不变，配色写入 settings.json 的 importancePalette。</p>'+
   '</fieldset>';
   $('#view').innerHTML='<div class="card"><div class="hd">设置</div><div class="bd">'+
     '<fieldset><legend>提醒开关</legend><div class="form-line"><label style="min-width:auto"><input type="checkbox" id="s_reminder" '+(v('reminderEnabled')!==false?'checked':'')+'> <b>开启提醒功能</b></label><span class="hint">勾选：正常弹出早间、23:00 与定时闹钟提醒；取消勾选：全部禁止弹出（任务数据与循环生成不受影响）</span></div></fieldset>'+
@@ -59,33 +68,54 @@ async function renderSettings(){
     try{await savePatch({navItems:navFromForm()},'快捷栏已更新')}
     catch(err){toast('快捷栏保存失败：'+err.message)}
   });
-  // ---------- 任务文字颜色：三档取色、实时预览、自动保存 ----------
-  function collectImpColors(){
-    const c={};
-    $$('.impColor').forEach(i=>{c[i.dataset.tier]=isHexColor(i.value)?i.value.toUpperCase():impColors()[i.dataset.tier]});
-    return c;
+
+  // ---------- 任务文字颜色：色系选择、5 档深浅实时预览、自动保存 ----------
+  function syncPaletteUI(base){
+    const hit=IMP_PALETTES.find(p=>p.base.toUpperCase()===String(base).toUpperCase());
+    const id=hit?hit.id:'custom';
+    $$('.pal-btn').forEach(b=>b.classList.toggle('active',b.dataset.pal===id));
+    const inp=$('#impCustomColor');if(inp)inp.value=base;
+    const mark=$('.pal-custom-mark');
+    if(mark){mark.style.background=(id==='custom')?base:'';mark.style.borderStyle=(id==='custom')?'solid':'dashed'}
   }
-  function syncImpColorUI(c){
-    IMP_TIERS.forEach(t=>{
-      const inp=$('.impColor[data-tier="'+t.key+'"]');if(inp)inp.value=c[t.key];
-      const dot=$('.ci-dot[data-dot="'+t.key+'"]');if(dot)dot.style.background=c[t.key];
-    });
+  async function pickPalette(base,okMsg){
+    base=String(base||'').toUpperCase();
+    if(!isHexColor(base))return;
+    curBase=base;
+    applyImportanceColors(base);
+    syncPaletteUI(base);
+    try{
+      await savePatch({importancePalette:{base:base}});
+      if(state.settings)delete state.settings.importanceColors;
+      if(okMsg)toast(okMsg);
+    }catch(err){
+      toast('色系保存失败：'+err.message);
+      const cur=impPalette();curBase=cur.base;
+      applyImportanceColors(curBase);
+      syncPaletteUI(curBase);
+    }
   }
-  $$('.impColor').forEach(inp=>{
-    inp.oninput=()=>{const c=collectImpColors();applyImportanceColors(c);syncImpColorUI(c)};
-    inp.onchange=async()=>{
-      const c=collectImpColors();
-      try{await savePatch({importanceColors:c});applyImportanceColors(c);toast('任务文字颜色已保存')}
-      catch(err){toast('颜色保存失败：'+err.message);syncImpColorUI(impColors());applyImportanceColors()}
+  $$('.pal-btn[data-pal]').forEach(btn=>{
+    if(btn.dataset.pal==='custom')return;
+    btn.onclick=()=>{
+      if(btn.classList.contains('active'))return;
+      const hit=IMP_PALETTES.find(p=>p.id===btn.dataset.pal);
+      pickPalette(btn.dataset.base,'已切换为「'+(hit?hit.name:'')+'」色系');
     };
   });
+  const customInp=$('#impCustomColor');
+  if(customInp){
+    // 拖动调色盘时先实时预览，松手（change）再保存
+    customInp.oninput=()=>{
+      const b=customInp.value.toUpperCase();
+      applyImportanceColors(b);
+      $$('.pal-btn').forEach(x=>x.classList.toggle('active',x.dataset.pal==='custom'));
+      const mark=$('.pal-custom-mark');if(mark){mark.style.background=b;mark.style.borderStyle='solid'}
+    };
+    customInp.onchange=()=>pickPalette(customInp.value,'自定义色系已保存');
+  }
   const btnResetImp=$('#btnResetImpColors');
-  if(btnResetImp)btnResetImp.onclick=async()=>{
-    const defs={};IMP_TIERS.forEach(t=>defs[t.key]=t.def);
-    applyImportanceColors(defs);syncImpColorUI(defs);
-    try{await savePatch({importanceColors:defs},'已恢复默认配色')}
-    catch(err){toast('保存失败：'+err.message);syncImpColorUI(impColors());applyImportanceColors()}
-  };
+  if(btnResetImp)btnResetImp.onclick=()=>pickPalette(DEFAULT_IMP_PALETTE.base,'已恢复默认「'+DEFAULT_IMP_PALETTE.name+'」色系');
   $('#s_color').onchange=async()=>{
     const on=$('#s_color').checked;
     $('#impPreview').classList.toggle('off',!on);
@@ -108,7 +138,8 @@ async function renderSettings(){
     const a=parseFloat($('#s_a').value);
     out.busyFactorA=isFinite(a)?Math.min(1,Math.max(0,a)):0.2;
     out.colorByImportance=$('#s_color').checked;
-    out.importanceColors=collectImpColors();
+    out.importancePalette={base:curBase};
+    delete out.importanceColors;
     out.reminderEnabled=$('#s_reminder').checked;
     out.navItems=navFromForm();
     try{await api('settings','POST',out);resetCache('settings');await loadSettings();applyNav();toast('设置已保存')}catch(err){toast('保存失败：'+err.message)}

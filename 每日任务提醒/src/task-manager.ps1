@@ -291,16 +291,28 @@ $script:ThemeText      = [System.Drawing.Color]::FromArgb(44, 44, 42)
 $script:ThemeMuted     = [System.Drawing.Color]::FromArgb(95, 94, 90)
 $script:ThemeHeaderBg  = [System.Drawing.Color]::FromArgb(250, 251, 252)
 # 重要度文字色（沿用主题色变量，禁止在业务代码中硬编码颜色）
-# 与 HTML 版一致：5 档重要度合并为 3 档显示色 —— 红=十分重要紧急，琥珀=一般，灰=可以放弃
-$script:ImpUrgent = [System.Drawing.Color]::FromArgb(163, 43, 31)
-$script:ImpMedium = [System.Drawing.Color]::FromArgb(150, 100, 24)
-$script:ImpLow    = [System.Drawing.Color]::FromArgb(128, 126, 120)
+# 五档重要度同色系、按深浅递减（浅色界面单独适配的红褐色阶）：由深到浅依次对应
+# 紧急重要 → 紧急不重要 → 不紧急重要 → 一般 → 不紧急不重要
+$script:ImpShades = @(
+  [System.Drawing.Color]::FromArgb(143, 51, 30),
+  [System.Drawing.Color]::FromArgb(163, 68, 46),
+  [System.Drawing.Color]::FromArgb(178, 84, 64),
+  [System.Drawing.Color]::FromArgb(170, 98, 82),
+  [System.Drawing.Color]::FromArgb(183, 145, 137)
+)
 function Get-ImportanceColor($label, [bool]$enabled) {
   if (-not $enabled) { return $script:ThemeText }
-  $c = Get-ImportanceCoefficient $label
-  if ($c -ge 1) { return $script:ImpUrgent }
-  if ($c -le 0.25) { return $script:ImpLow }
-  return $script:ImpMedium
+  $name = [string]$label
+  if ($name -eq '紧急重要') { return $script:ImpShades[0] }
+  if ($name -eq '紧急不重要') { return $script:ImpShades[1] }
+  if ($name -eq '不紧急重要') { return $script:ImpShades[2] }
+  if ($name -eq '一般') { return $script:ImpShades[3] }
+  if ($name -eq '不紧急不重要') { return $script:ImpShades[4] }
+  # 未知标签按权重兜底
+  $c = Get-ImportanceCoefficient $name
+  if ($c -ge 1) { return $script:ImpShades[0] }
+  if ($c -le 0.25) { return $script:ImpShades[4] }
+  return $script:ImpShades[3]
 }
 
 $form = New-Object System.Windows.Forms.Form

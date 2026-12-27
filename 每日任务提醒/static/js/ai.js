@@ -447,8 +447,7 @@ function aiRenderKwPanel(){
     const list=(state.recurring&&state.recurring.aiKeywords)||[];
     const tb=$('#kwTable tbody');
     tb.innerHTML=list.length?list.map((k,i)=>{
-      const c=impCoef(k.importance||'一般');
-      return '<tr data-i="'+i+'"><td>'+esc(k.keyword)+'</td><td><span class="badge '+impClass(c)+'">'+esc(k.importance||'一般')+'</span></td></tr>';
+      return '<tr data-i="'+i+'"><td>'+esc(k.keyword)+'</td><td><span class="badge '+impBadgeClass(k.importance||'一般')+'">'+esc(k.importance||'一般')+'</span></td></tr>';
     }).join(''):'<tr><td colspan="2" class="empty">（暂无关键词）</td></tr>';
     $$('#kwTable tbody tr',tb).forEach(tr=>tr.onclick=()=>{
       $$('#kwTable tbody tr',tb).forEach(x=>x.classList.remove('sel-row'));tr.classList.add('sel-row');
