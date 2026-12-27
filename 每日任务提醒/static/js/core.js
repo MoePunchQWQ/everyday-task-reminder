@@ -19,7 +19,7 @@ async function api(path,method='GET',data){
   }
   let r;
   try{ r=await fetch('/api/'+path,opt); }
-  catch(err){ throw new Error('无法连接本地服务，请确认已双击「HTML版任务提醒.cmd」启动'); }
+  catch(err){ throw new Error('无法连接本地服务，请双击「启动器.cmd」选择「打开网页版」启动'); }
   let payload=null;
   try{ payload=await r.json(); }catch(err){}
   if(!r.ok){
@@ -67,11 +67,59 @@ function applyNav(){
   $$('#nav a').forEach(a=>{a.hidden=allow.indexOf(a.dataset.v)<0});
 }
 const state={tasks:null,settings:null,log:null,recurring:null};
-async function loadTasks(){if(!state.tasks)state.tasks=await api('tasks')}
-async function loadSettings(){if(!state.settings)state.settings=await api('settings');applyImportanceColors()}
-async function loadLog(){if(!state.log)state.log=await api('log')}
-async function loadRecurring(){if(!state.recurring)state.recurring=await api('recurring')}
-function resetCache(key){state[key]=null}
+const _loadPromises={};
+
+// ---------- 外观：深浅色主题 + 纸纹背景开关（与 settings.json 同步，缓存到 localStorage 供首屏秒开） ----------
+const APPEARANCE_KEY='taskreminder.appearance.v1';
+const THEMES=['auto','light','dark'];
+let _darkMql=(window.matchMedia?window.matchMedia('(prefers-color-scheme: dark)'):null);
+function currentAppearance(){
+  const s=state.settings||{};
+  const theme=THEMES.indexOf(s.theme)>=0?s.theme:'auto';
+  const paperTexture=s.paperTexture!==false;
+  return {theme:theme,paperTexture:paperTexture};
+}
+function appearanceIsDark(theme){
+  if(theme==='dark')return true;
+  if(theme==='light')return false;
+  return !!(_darkMql&&_darkMql.matches);
+}
+function applyAppearance(){
+  const a=currentAppearance();
+  const dark=appearanceIsDark(a.theme);
+  document.documentElement.setAttribute('data-theme',dark?'dark':'light');
+  document.documentElement.setAttribute('data-paper',a.paperTexture?'on':'off');
+  try{localStorage.setItem(APPEARANCE_KEY,JSON.stringify(a))}catch(e){}
+  return a;
+}
+if(_darkMql){
+  const onSchemeChange=()=>{if(currentAppearance().theme==='auto')applyAppearance()};
+  if(_darkMql.addEventListener)_darkMql.addEventListener('change',onSchemeChange);
+  else if(_darkMql.addListener)_darkMql.addListener(onSchemeChange);
+}
+
+function _cachedLoad(key,path){
+  if(state[key])return Promise.resolve(state[key]);
+  if(!_loadPromises[key]){
+    _loadPromises[key]=api(path).then(v=>{state[key]=v;delete _loadPromises[key];return v},err=>{delete _loadPromises[key];throw err});
+  }
+  return _loadPromises[key];
+}
+function loadTasks(){return _cachedLoad('tasks','tasks')}
+function loadLog(){return _cachedLoad('log','log')}
+function loadRecurring(){return _cachedLoad('recurring','recurring')}
+function loadSettings(){
+  if(state.settings){applyNav();return Promise.resolve(state.settings)}
+  if(!_loadPromises.settings){
+    _loadPromises.settings=api('settings').then(s=>{
+      state.settings=s;delete _loadPromises.settings;
+      applyAppearance();applyImportanceColors();applyNav();
+      return s;
+    },err=>{delete _loadPromises.settings;throw err});
+  }
+  return _loadPromises.settings;
+}
+function resetCache(key){state[key]=null;delete _loadPromises[key]}
 function isoWeekday(d){const n=d.getDay();return n===0?7:n}
 function weekdayText(nums){
   if(!nums||!nums.length)return '';

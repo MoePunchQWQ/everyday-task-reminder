@@ -25,8 +25,8 @@ $enc = New-Object System.Text.UTF8Encoding($false)
 $script:MaxBodyBytes = 16MB
 
 function Test-HtmlServer([int]$p) {
-  $c = New-Object System.Net.Sockets.TcpClient
-  try { $c.Connect('127.0.0.1', $p); return $true } catch { return $false } finally { $c.Dispose() }
+  # 用带短超时的异步连接探测端口：对未监听端口立即返回，避免阻塞式 Connect 在 Windows 上等待 1-2 秒拖慢启动
+  return (Test-LocalPort $p 150)
 }
 
 if ($Check) { "running=$(Test-HtmlServer $Port)"; exit }
@@ -49,15 +49,17 @@ if ($Port -eq 80) {
 # 空闲自动退出：任何请求刷新该时间戳；页面关闭后心跳停止，超时即退出进程。
 $script:LastActivity = Get-Date
 
-function Write-RespBytes($ctx, [int]$code, [byte[]]$bytes, [string]$ctype = 'application/json; charset=utf-8') {
+function Write-RespBytes($ctx, [int]$code, [byte[]]$bytes, [string]$ctype = 'application/json; charset=utf-8', [string]$cacheControl = 'no-store', [string]$etag = '') {
   $r = $ctx.Response
   $r.StatusCode = $code
   $r.ContentType = $ctype
   # 不设置 Access-Control-Allow-Origin：默认即为同源策略，禁止跨站读取响应
-  try { $r.Headers.Set('Cache-Control', 'no-store') } catch { }
+  try { $r.Headers.Set('Cache-Control', $cacheControl) } catch { }
+  if ($etag) { try { $r.Headers.Set('ETag', $etag) } catch { } }
   try { $r.Headers.Set('X-Content-Type-Options', 'nosniff') } catch { }
   try { $r.Headers.Set('X-Frame-Options', 'DENY') } catch { }
   try { $r.Headers.Set('Referrer-Policy', 'no-referrer') } catch { }
+  if ($code -eq 304) { try { $r.Close() } catch { }; return }
   $r.ContentLength64 = $bytes.Length
   try { $r.OutputStream.Write($bytes, 0, $bytes.Length) } finally { $r.Close() }
 }
@@ -176,8 +178,9 @@ while ($true) {
     # ---------- 静态资源：/、/index.html、/reminder.html、/static/* ----------
     $staticFile = Resolve-StaticFile $path
     if ($staticFile) {
+      $ctype = Get-ContentType $staticFile
       if ([System.IO.Path]::GetFileName($staticFile) -eq 'index.html') {
-        # 首页注入本次启动的会话令牌（同源页面脚本读取，跨站无法读取）
+        # 首页注入本次启动的会话令牌（同源页面脚本读取，跨站无法读取）；不缓存以保证令牌最新
         $html = [System.IO.File]::ReadAllText($staticFile, $enc)
         if ($html.IndexOf('name="app-token"', [System.StringComparison]::Ordinal) -lt 0) {
           $metaTag = '<meta name="app-token" content="' + $script:SessionToken + '">'
@@ -188,10 +191,19 @@ while ($true) {
           }
         }
         $bytes = $enc.GetBytes($html)
+        Write-RespBytes $ctx 200 $bytes $ctype 'no-store'
       } else {
-        $bytes = [System.IO.File]::ReadAllBytes($staticFile)
+        # 静态资源使用 ETag 协商缓存：避免每次打开页面都重新下载脚本/样式/背景图
+        $fi = [System.IO.FileInfo]::new($staticFile)
+        $etag = '"' + $fi.Length.ToString('x') + '-' + $fi.LastWriteTimeUtc.Ticks.ToString('x') + '"'
+        $inm = [string]$ctx.Request.Headers['If-None-Match']
+        if ($inm -and $inm.Trim() -eq $etag) {
+          Write-RespBytes $ctx 304 ([byte[]]@()) $ctype 'public, max-age=0, must-revalidate' $etag
+        } else {
+          $bytes = [System.IO.File]::ReadAllBytes($staticFile)
+          Write-RespBytes $ctx 200 $bytes $ctype 'public, max-age=0, must-revalidate' $etag
+        }
       }
-      Write-RespBytes $ctx 200 $bytes (Get-ContentType $staticFile)
     }
     elseif ($path -eq '/favicon.ico') {
       Write-RespBytes $ctx 204 ([byte[]]@()) 'image/x-icon'
@@ -208,7 +220,8 @@ while ($true) {
       Write-Resp $ctx 200 '{"ok":true}'
     }
     elseif ($path -eq '/api/settings' -and $method -eq 'GET') {
-      Write-Resp $ctx 200 (Read-TextFileSafe $SettingsFile '{"displayMode":"html","busyFactorA":0.2,"colorByImportance":true,"reminderEnabled":true,"alarms":[]}')
+      # 统一返回补全默认字段后的设置（theme / paperTexture / importancePalette / navItems 等），避免旧 settings.json 缺字段
+      Write-JsonResp $ctx 200 (Get-Settings) 12
     }
     elseif ($path -eq '/api/settings' -and $method -eq 'POST') {
       $text = Read-Body $ctx.Request

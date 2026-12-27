@@ -2,7 +2,7 @@
 async function renderSettings(){
   await loadSettings();
   const s=state.settings;
-  const def={displayMode:'html',busyFactorA:0.2,reminderEnabled:true,alarms:[]};
+  const def={displayMode:'html',busyFactorA:0.2,reminderEnabled:true,alarms:[],theme:'auto',paperTexture:true};
   const v=k=>(s[k]!==undefined&&s[k]!==null)?s[k]:def[k];
   // 任务文字颜色：五档重要度 + 单色系深浅渐变（只选色系，深浅自动生成）
   const pal=impPalette();
@@ -33,7 +33,21 @@ async function renderSettings(){
       '<span class="hint" style="margin:0">点选色系立即生效并自动保存；「自定义」可点开调色盘任选一个基色</span></div>'+
     '<p class="hint">配色规则：五种重要度共用所选色系，按「紧急重要 → 紧急不重要 → 不紧急重要 → 一般 → 不紧急不重要」从第 1 档（最浓）到第 5 档（最淡）依次减弱；数据权重与排期规则保持不变，配色写入 settings.json 的 importancePalette。</p>'+
   '</fieldset>';
+  const themeNow=(['auto','light','dark'].indexOf(s.theme)>=0)?s.theme:'auto';
+  const paperOn=v('paperTexture')!==false;
+  const themeOpt=(val,label,desc)=>'<label style="min-width:auto" title="'+esc(desc)+'"><input type="radio" name="theme" value="'+val+'" '+(themeNow===val?'checked':'')+'> '+label+'</label>';
+  const appearanceFieldset='<fieldset><legend>外观与背景</legend>'+
+    '<div class="form-line"><label style="min-width:auto"><b>界面主题</b></label>'+
+      themeOpt('auto','跟随系统','跟随 Windows 的浅色/深色模式')+
+      themeOpt('light','浅色','始终使用浅色纸面')+
+      themeOpt('dark','深色','始终使用深色纸面')+
+      '<span class="hint" style="margin:0">切换即生效并自动保存</span></div>'+
+    '<div class="form-line"><label style="min-width:auto"><input type="checkbox" id="s_paper" '+(paperOn?'checked':'')+'> <b>显示纸纹背景</b></label>'+
+      '<span class="hint" style="margin:0">关闭后使用纯色背景（仍跟随所选主题），适合更清爽的观感</span></div>'+
+    '<p class="hint">外观偏好保存在 settings.json 的 theme / paperTexture，浏览器同时缓存一份以便首屏立即生效，不会出现先白后暗的闪烁。</p>'+
+  '</fieldset>';
   $('#view').innerHTML='<div class="card"><div class="hd">设置</div><div class="bd">'+
+    appearanceFieldset+
     '<fieldset><legend>提醒开关</legend><div class="form-line"><label style="min-width:auto"><input type="checkbox" id="s_reminder" '+(v('reminderEnabled')!==false?'checked':'')+'> <b>开启提醒功能</b></label><span class="hint">勾选：正常弹出早间、23:00 与定时闹钟提醒；取消勾选：全部禁止弹出（任务数据与循环生成不受影响）</span></div></fieldset>'+
     '<fieldset><legend>提醒形式</legend>'+
       '<label><input type="radio" name="mode" value="popup" '+(v('displayMode')==='popup'?'checked':'')+'> 弹窗提醒（WinForms 浮窗）</label>'+
@@ -61,9 +75,31 @@ async function renderSettings(){
     Object.assign(out,patch);
     await api('settings','POST',out);
     state.settings=out;
+    applyAppearance();
+    applyImportanceColors();
     applyNav();
     if(msg)toast(msg);
   }
+  $$('input[name=theme]').forEach(r=>r.onchange=async()=>{
+    if(!r.checked)return;
+    try{await savePatch({theme:r.value},'主题已切换')}
+    catch(err){toast('主题保存失败：'+err.message);syncThemeFromState()}
+  });
+  function syncThemeFromState(){
+    const t=currentAppearance().theme;
+    $$('input[name=theme]').forEach(r=>r.checked=(r.value===t));
+    applyAppearance();
+  }
+  const paperChk=$('#s_paper');
+  if(paperChk)paperChk.onchange=async()=>{
+    const on=paperChk.checked;
+    try{await savePatch({paperTexture:on},on?'已显示纸纹背景':'已关闭纸纹背景')}
+    catch(err){
+      toast('外观保存失败：'+err.message);
+      paperChk.checked=!on;
+      applyAppearance();
+    }
+  };
   $$('.navChk').forEach(c=>c.onchange=async()=>{
     try{await savePatch({navItems:navFromForm()},'快捷栏已更新')}
     catch(err){toast('快捷栏保存失败：'+err.message)}
@@ -141,7 +177,9 @@ async function renderSettings(){
     out.importancePalette={base:curBase};
     delete out.importanceColors;
     out.reminderEnabled=$('#s_reminder').checked;
+    out.theme=($('input[name=theme]:checked')||{}).value||'auto';
+    out.paperTexture=$('#s_paper').checked;
     out.navItems=navFromForm();
-    try{await api('settings','POST',out);resetCache('settings');await loadSettings();applyNav();toast('设置已保存')}catch(err){toast('保存失败：'+err.message)}
+    try{await api('settings','POST',out);resetCache('settings');await loadSettings();applyAppearance();applyNav();toast('设置已保存')}catch(err){toast('保存失败：'+err.message)}
   };
 }

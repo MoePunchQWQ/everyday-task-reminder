@@ -24,6 +24,10 @@ Write-Check 'task-manager.ps1 语法' ($errors.Count -eq 0) ($(if ($errors.Count
 Write-Check '规则标签点源初始化（防作用域失效）' $src.Contains('. $script:InitializeRuleTabs }')
 Write-Check '浮窗隐藏启动参数 -ExtraArgs' ([IO.File]::ReadAllText((Join-Path $srcDir 'desktop-reminder.ps1'), [Text.Encoding]::UTF8).Contains('-ExtraArgs'))
 Write-Check '课表截图识别标签页已接入（单视觉模型）' ($src.Contains('课表截图识别') -and $src.Contains('Invoke-ScheduleRecognize'))
+Write-Check 'WinForms 模型配置与配色统一' ($src.Contains('Open-AiConfigDialog') -and $src.Contains('任务文字颜色') -and $src.Contains('网页外观'))
+Write-Check '根目录唯一 Launcher 与隐藏启动器' ((Test-Path -LiteralPath (Join-Path $root 'Launcher.cmd')) -and (Test-Path -LiteralPath (Join-Path $srcDir 'run-hidden.vbs')) -and (Test-Path -LiteralPath (Join-Path $srcDir 'launcher.ps1')))
+$vbsBytes = [IO.File]::ReadAllBytes((Join-Path $srcDir 'run-hidden.vbs'))
+Write-Check 'run-hidden.vbs 纯 ASCII（避免 GBK 下中文注释吞行）' (@($vbsBytes | Where-Object { $_ -gt 127 }).Count -eq 0)
 
 # ---------- 数据备份 ----------
 $dataFiles = @('tasks.json', 'recurring.json', 'settings.json', 'task-log.json', 'reminder-state.json')
@@ -59,7 +63,7 @@ Remove-Item $probe -Force -ErrorAction SilentlyContinue
 foreach ($f in $backup.Keys) { [IO.File]::WriteAllBytes((Join-Path $dataDir $f), $backup[$f]) }
 
 $tabLine = $out | Where-Object { $_ -like 'TAB_SWITCH=*' }
-Write-Check '每周循环按钮切换标签页' ($tabLine -eq 'TAB_SWITCH=每周循环任务') ($tabLine)
+Write-Check '每周循环按钮切换标签页' ($tabLine -eq 'TAB_SWITCH=每周循环') ($tabLine)
 $errLine = $out | Where-Object { $_ -like 'BTN_ERRORS=*' }
 $errDetail = if ($errLine) { $errLine.Substring(11) } else { '<no output>' }
 Write-Check '15 个按钮事件处理器' ($errDetail -eq '') $errDetail

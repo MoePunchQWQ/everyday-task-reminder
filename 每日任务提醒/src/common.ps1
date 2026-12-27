@@ -1,8 +1,8 @@
-﻿# 公共基础模块：统一目录约定、用户数据迁移、JSON 读写与设置读写。
+﻿# 公共基础模块：统一目录约定、用户数据迁移、JSON 读写、设置读写、配色与启动辅助。
 # 目录约定（程序目录可分发给他人，个人数据与 API Key 放在用户目录）：
-#   <项目根>/src/*.ps1          脚本与共享库
+#   <项目根>/src/*.ps1          脚本与共享库（隐藏启动器 run-hidden.vbs 也在此）
 #   <项目根>/static/            HTML / CSS / JS 前端资源
-#   <项目根>/*.cmd / *.vbs      双击启动器
+#   <项目根>/Launcher.cmd       唯一双击入口（启动器）
 #   用户数据目录：%USERPROFILE%\taskreminder\（如 C:\Users\<用户>\taskreminder\）
 #     任务/设置/循环/日志/提醒状态、ai-config.json（API Key）与 schedules\ 识别结果
 #     可用环境变量 TASKREMINDER_HOME 覆盖（测试或便携场景）
@@ -176,9 +176,79 @@ function Resolve-ImpPaletteFamily([string]$base) {
   return 'custom'
 }
 
+# 把基色（#RRGGBB）转换为 HSL（h:0-360, s:0-1, l:0-1）
+function Convert-HexToHsl([string]$hex) {
+  if ($hex -notmatch '^#[0-9a-fA-F]{6}$') { $hex = '#DE7A63' }
+  $n = [Convert]::ToInt32($hex.Substring(1), 16)
+  $r = (($n -shr 16) -band 255) / 255.0
+  $g = (($n -shr 8) -band 255) / 255.0
+  $b = ($n -band 255) / 255.0
+  $mx = [Math]::Max($r, [Math]::Max($g, $b))
+  $mn = [Math]::Min($r, [Math]::Min($g, $b))
+  $d = $mx - $mn
+  $l = ($mx + $mn) / 2.0
+  $h = 0.0; $s = 0.0
+  if ($d -gt 0) {
+    if ($l -gt 0.5) { $s = $d / (2.0 - $mx - $mn) } else { $s = $d / ($mx + $mn) }
+    if ($mx -eq $r) { $h = (($g - $b) / $d) + $(if ($g -lt $b) { 6.0 } else { 0.0 }) }
+    elseif ($mx -eq $g) { $h = (($b - $r) / $d) + 2.0 }
+    else { $h = (($r - $g) / $d) + 4.0 }
+    $h = $h / 6.0
+  }
+  return @(($h * 360.0), $s, $l)
+}
+
+function Convert-HslToRgb([double]$h, [double]$s, [double]$l) {
+  $hh = (((($h % 360.0) + 360.0) % 360.0) / 360.0)
+  $q = if ($l -lt 0.5) { $l * (1.0 + $s) } else { $l + $s - $l * $s }
+  $p = 2.0 * $l - $q
+  $conv = {
+    param([double]$t)
+    $tt = ((($t % 1.0) + 1.0) % 1.0)
+    if ($tt -lt (1.0 / 6.0)) { return $p + ($q - $p) * 6.0 * $tt }
+    if ($tt -lt 0.5) { return $q }
+    if ($tt -lt (2.0 / 3.0)) { return $p + ($q - $p) * (2.0 / 3.0 - $tt) * 6.0 }
+    return $p
+  }
+  $rr = & $conv ($hh + 1.0 / 3.0)
+  $gg = & $conv $hh
+  $bb = & $conv ($hh - 1.0 / 3.0)
+  return @([int][Math]::Round($rr * 255.0), [int][Math]::Round($gg * 255.0), [int][Math]::Round($bb * 255.0))
+}
+
+# 由基色派生 5 档重要度颜色（与前端 core.js 的 impRamp 保持一致）
+function Get-ImportancePaletteColors([string]$base) {
+  if ($base -notmatch '^#[0-9a-fA-F]{6}$') { $base = '#DE7A63' }
+  $hsl = Convert-HexToHsl $base
+  $h = [double]$hsl[0]
+  $s0 = [Math]::Max(0.15, [Math]::Min(0.92, [double]$hsl[1]))
+  $l0 = [Math]::Max(0.56, [Math]::Min(0.72, [double]$hsl[2]))
+  $stops = @(
+    @(1.00, 0.000), @(0.86, 0.020), @(0.72, 0.045), @(0.58, 0.075), @(0.44, 0.110)
+  )
+  $out = @()
+  foreach ($st in $stops) {
+    $rgb = Convert-HslToRgb $h ($s0 * [double]$st[0]) ([Math]::Max(0.0, [Math]::Min(0.9, $l0 + [double]$st[1])))
+    $out += [pscustomobject]@{
+      R = [int]$rgb[0]; G = [int]$rgb[1]; B = [int]$rgb[2]
+      Hex = ('#{0:X2}{1:X2}{2:X2}' -f [int]$rgb[0], [int]$rgb[1], [int]$rgb[2])
+    }
+  }
+  return $out
+}
+
+# 返回当前 settings.json 配置的 5 档重要度颜色（桌面弹窗、任务管理共用，与网页色系一致）
+function Get-CurrentImportanceColors {
+  $cfg = Get-Settings
+  $base = ''
+  try { $base = [string]$cfg.importancePalette.base } catch { }
+  return @(Get-ImportancePaletteColors $base)
+}
+
 function Get-DefaultSettings {
   return [pscustomobject]@{
     displayMode = 'html'; busyFactorA = 0.2; colorByImportance = $true; reminderEnabled = $true; alarms = @()
+    theme = 'auto'; paperTexture = $true
     navItems = @('reminder','tasks','weekly','longterm','alarms','ai','settings','log')
     importancePalette = (Get-DefaultImportancePalette)
   }
@@ -193,6 +263,8 @@ function Get-Settings {
     if ($null -ne $s.colorByImportance) { $defaults.colorByImportance = [bool]$s.colorByImportance }
     if ($null -ne $s.reminderEnabled) { $defaults.reminderEnabled = [bool]$s.reminderEnabled }
     if ($s.displayMode -in @('popup','html')) { $defaults.displayMode = [string]$s.displayMode }
+    if ($s.theme -in @('auto','light','dark')) { $defaults.theme = [string]$s.theme }
+    if ($null -ne $s.paperTexture) { $defaults.paperTexture = [bool]$s.paperTexture }
     if ($s.alarms) { $defaults.alarms = @($s.alarms) }
     if ($s.navItems) { $defaults.navItems = @($s.navItems) }
     if ($null -ne $s.importancePalette -and [string]$s.importancePalette.base -match '^#[0-9a-fA-F]{6}$') {
@@ -323,4 +395,69 @@ function Set-AlarmFiredState([string]$id, [string]$lastFiredDate, [string]$norma
     if ($hit) { Save-Settings $s }
     return [pscustomobject]@{ ok = $hit }
   }
+}
+
+# ---------- 启动辅助（Launcher / 桌面端 / 首次向导共用） ----------
+
+# 以隐藏窗口方式启动一个 PowerShell 脚本（绕过 Win11 下 -WindowStyle Hidden 失效问题）
+function Start-HiddenPowerShellScript {
+  param(
+    [Parameter(Mandatory = $true)][string]$ScriptPath,
+    [string]$ExtraArgs = '',
+    [string]$WorkingDirectory = ''
+  )
+  if (-not (Test-Path -LiteralPath $ScriptPath -PathType Leaf)) { throw "找不到脚本：$ScriptPath" }
+  $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  if (-not (Test-Path -LiteralPath $psExe)) { $psExe = 'powershell.exe' }
+  $argLine = '-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $ScriptPath + '"'
+  if ($ExtraArgs) { $argLine += ' ' + $ExtraArgs }
+  if (-not $WorkingDirectory) { $WorkingDirectory = Split-Path -Parent $ScriptPath }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $psExe
+  $psi.Arguments = $argLine
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+  $psi.WorkingDirectory = $WorkingDirectory
+  [void][System.Diagnostics.Process]::Start($psi)
+}
+
+function Test-LocalPort([int]$Port, [int]$TimeoutMs = 250) {
+  $c = New-Object System.Net.Sockets.TcpClient
+  try {
+    $task = $c.ConnectAsync('127.0.0.1', $Port)
+    if ($task.Wait($TimeoutMs) -and $c.Connected) { return $true }
+    return $false
+  } catch { return $false } finally { try { $c.Dispose() } catch { } }
+}
+
+function Test-TaskReminderProcess([string]$Pattern = 'desktop-reminder\.ps1') {
+  try {
+    $me = $PID
+    $procs = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object {
+      $_.ProcessId -ne $me -and $_.CommandLine -and ($_.CommandLine -match ('(?i)-File\s+"?[^"]*' + $Pattern))
+    })
+    return ($procs.Count -gt 0)
+  } catch { return $false }
+}
+
+# 确保本地网页服务处于运行状态（已运行则直接返回；未运行则隐藏启动并等待端口就绪）
+function Start-HtmlServiceIfNeeded([int]$Port = 8765, [int]$TimeoutMs = 8000) {
+  if (Test-LocalPort $Port) { return $true }
+  $server = Join-Path $script:SrcDir 'html-server.ps1'
+  Start-HiddenPowerShellScript -ScriptPath $server -ExtraArgs ("-Port $Port") -WorkingDirectory $script:AppRoot
+  $sw = [System.Diagnostics.Stopwatch]::StartNew()
+  while ($sw.ElapsedMilliseconds -lt $TimeoutMs) {
+    Start-Sleep -Milliseconds 80
+    if (Test-LocalPort $Port 150) { return $true }
+  }
+  return $false
+}
+
+# 唤醒网页版：必要时启动本地服务，然后立即打开默认浏览器
+function Open-TaskReminderWeb([int]$Port = 8765, [string]$Hash = '#/reminder') {
+  if (-not (Start-HtmlServiceIfNeeded -Port $Port -TimeoutMs 8000)) {
+    throw "本地网页服务启动超时（127.0.0.1:$Port）。请检查端口是否被占用，或稍后重试。"
+  }
+  Start-Process -FilePath ("http://127.0.0.1:$Port/$Hash")
 }

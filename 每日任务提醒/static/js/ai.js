@@ -493,7 +493,7 @@ function aiRenderKwPanel(){
 async function renderAi(p){
   const tab=(p&&p.get&&p.get('tab'))||aiState.subTab||'schedule';
   aiState.subTab=tab;
-  await loadRecurring();await loadSettings();
+  await Promise.all([loadRecurring(),loadSettings()]);
   try{aiState.config=await api('ai/config')}catch(err){if(!aiState.config)aiState.config=null}
   const tabs=[['schedule','课表截图识别'],['text','文段解析'],['kw','关键词配置']];
   $('#view').innerHTML='<div class="card">'+

@@ -16,7 +16,8 @@ function Mark-Done { [IO.File]::WriteAllText($Flag, (Get-Date).ToString('yyyy-MM
 function New-Lnk([string]$Path,[string]$Vbs,[string]$Extra,[string]$Desc) {
   $lnk = $Ws.CreateShortcut($Path)
   $lnk.TargetPath = $Wscript
-  $lnk.Arguments = '"' + (Join-Path $Root $Vbs) + '"' + $Extra
+  # 隐藏启动器统一放在 src\run-hidden.vbs，桌面/开机快捷方式均通过它转调对应脚本
+  $lnk.Arguments = '"' + (Join-Path $PSScriptRoot $Vbs) + '"' + $Extra
   $lnk.WorkingDirectory = $Root
   $lnk.Description = $Desc
   $lnk.IconLocation = (Join-Path $env:SystemRoot 'System32\shell32.dll') + ',16769'
@@ -24,7 +25,7 @@ function New-Lnk([string]$Path,[string]$Vbs,[string]$Extra,[string]$Desc) {
 }
 
 if ($Check) { "setup_done=$(Test-Done)"; exit }
-if ($Reset) { if (Test-Path $Flag) { Remove-Item $Flag -Force }; "reset=True"; exit }
+if ($Reset) { if (Test-Path $Flag) { Remove-Item $Flag -Force } }
 if (Test-Done) { exit }
 
 $ans = @{ shortcut=$false; autostart=$false; guide=$false }
@@ -91,7 +92,7 @@ function Render {
     $body.Text = '在桌面创建「任务管理」与「早间提醒」两个入口，方便随时打开。' + [Environment]::NewLine + [Environment]::NewLine +
       '当前状态：' + $(if (Test-Path (Join-Path $Desktop '任务管理.lnk')) { '已存在' } else { '未创建' })
     Add-Choice '是，创建' '推荐 · 桌面双击即可打开' $true { $script:ans.shortcut = $true; $script:step = 2; Render }
-    Add-Choice '否，不创建' '之后可用文件夹内 .cmd 入口' $false { $script:ans.shortcut = $false; $script:step = 2; Render }
+    Add-Choice '否，不创建' '之后可用根目录 Launcher.cmd 启动' $false { $script:ans.shortcut = $false; $script:step = 2; Render }
     $btnNext.Enabled = $false
   } elseif ($step -eq 2) {
     $title.Text = '② 是否设置开机自启动？'
@@ -128,18 +129,14 @@ $form.Add_Shown({ Render })
 if ($form.Tag -ne 'done') { exit }
 
 if ($ans.shortcut) {
-  New-Lnk (Join-Path $Desktop '任务管理.lnk') 'start-tasks.vbs' '' '任务管理'
-  New-Lnk (Join-Path $Desktop '早间提醒.lnk') 'start-morning.vbs' ' -PopupMorning' '早间提醒'
+  New-Lnk (Join-Path $Desktop '任务管理.lnk') 'run-hidden.vbs' ' task-manager.ps1' '任务管理'
+  New-Lnk (Join-Path $Desktop '早间提醒.lnk') 'run-hidden.vbs' ' desktop-reminder.ps1 -PopupMorning' '早间提醒'
 }
 if ($ans.autostart) {
-  New-Lnk (Join-Path $Startup 'DesktopReminder.lnk') 'start-reminder.vbs' '' '桌面任务提醒（开机自启动）'
+  New-Lnk (Join-Path $Startup 'DesktopReminder.lnk') 'run-hidden.vbs' ' desktop-reminder.ps1' '桌面任务提醒（开机自启动）'
 }
 Mark-Done
 
 if ($ans.guide) {
-  $server = Join-Path $PSScriptRoot 'html-server.ps1'
-  $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-  Start-Process -FilePath $ps -ArgumentList @('-NoProfile','-STA','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',('"'+$server+'"'),'-Port','8765') -WindowStyle Hidden
-  Start-Sleep -Milliseconds 1200
-  Start-Process 'http://127.0.0.1:8765/#/reminder?guide=1'
+  try { Open-TaskReminderWeb -Port 8765 -Hash '#/reminder?guide=1' } catch { }
 }

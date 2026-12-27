@@ -1,8 +1,9 @@
 # 桌面任务提醒系统 Readme
 
+
 ## 功能
 
-开机自动提醒今日任务、每晚 23:00 提醒填写明日任务的**本地优先 Windows 桌面工具**，附带循环任务、长期任务排期、定时闹钟、**AI 课表截图识别（DeepSeek V4.1 Flash 单一视觉模型）**与本地规则文段解析。
+开机自动提醒今日任务、每晚 23:00 提醒填写明日任务的**本地优先 Windows 桌面工具**，附带循环任务、长期任务排期、定时闹钟、AI 课表截图识别（多模态LLM）与本地规则文段解析。
 
 ## 核心能力
 
@@ -10,7 +11,7 @@
 - **任务管理**：按日期增删改、完成勾选、全天标记、重要度着色、一键完成/取消、清空归档。
 - **每周循环**：按星期提前排好本周剩余任务，自动创建、幂等去重。
 - **长期排期**：按各日期的忙碌程度分配到最空闲日期，生成全天任务。
-- **AI 课表截图识别**：上传 / 拖拽 / 粘贴课表截图 → 默认由 **DeepSeek API + DeepSeek V4.1 Flash（`deepseek-flash`）** 直接识别并解析为结构化课表 → 周课表网格 + 课程清单展示，自动保存并支持 **JSON / CSV / ICS 日历 / Markdown** 导出、**一键导入所选自然周任务**。模型只输出文字时会用同一模型自动二次解析为 JSON。
+- **AI 课表截图识别**：上传 / 拖拽 / 粘贴课表截图 → 默认由 **DeepSeek API + DeepSeek Flash（`deepseek-flash`）** 直接识别并解析为结构化课表 → 周课表网格 + 课程清单展示，自动保存并支持 **JSON / CSV / ICS 日历 / Markdown** 导出、**一键导入所选自然周任务**。模型只输出文字时会用同一模型自动二次解析为 JSON。
 - **AI 文段解析**：本地规则提取摘要 / 关键词 / 日期 / 时间并创建任务，关键词可绑定重要度（不联网）。
 - **定时闹钟**：倒计时 + 每日定时，HTML 版为独立页面（`#/alarms`），桌面版位于任务管理合并窗口末页。
 - **开机自启**：启动项 + 隐藏脚本，无计划任务、无黑框、无需管理员。
@@ -35,7 +36,6 @@
 └─ docs/                  使用说明.txt、产品说明-详细版.md
 ```
 
-> **个人数据不在项目目录**：运行数据与 API Key 统一保存在 `%USERPROFILE%\taskreminder\`（例如 `C:\Users\<用户>\taskreminder\`），含 `ai-config.json`、`tasks.json`、`settings.json`、`recurring.json`、`task-log.json`、`reminder-state.json` 与 `schedules/`。旧版项目内 `data/` 会在首次运行时自动迁移到该目录并清理，项目文件夹本身可以放心打包分发。
 
 ## 三步上手
 
@@ -51,8 +51,7 @@
    |---|---|---|---|
    | 截图 → 课表 JSON（同时完成 OCR 与解析） | DeepSeek API | `https://api.deepseek.com` | `deepseek-flash`（DeepSeek V4.1 Flash） |
 
-   也支持其他 OpenAI 兼容的视觉模型（如 `qwen-vl-plus` / `glm-4v-plus`）或本地部署的视觉服务（如 `http://127.0.0.1:8085/v1`，可**留空 API Key**）；DeepSeek API Key 也可用环境变量 `DEEPSEEK_API_KEY` 提供。「测试连接」会按**当前表单内容**用生成的小图实测（不落盘），确认通过后记得点「保存配置」；配置保存在 `%USERPROFILE%\taskreminder\ai-config.json`，接口不回传明文 Key。
-   旧版 `ocr + llm` 双模型配置会自动迁移：读取旧 `ocr` 段（具备视觉能力）作为唯一的识别模型，保存后写为新格式。
+   也支持其他 OpenAI 兼容的视觉模型（如 `qwen-vl-plus` / `glm-4v-plus`）或本地部署的视觉服务；DeepSeek API Key 也可用环境变量 `DEEPSEEK_API_KEY` 提供。「测试连接」会按**当前表单内容**用生成的小图实测，确认通过后记得点「保存配置」；配置保存在 `%USERPROFILE%\taskreminder\ai-config.json`，接口不回传明文 Key。
 2. 在「课表截图识别」上传 / 拖拽 / Ctrl+V 粘贴截图，自动完成识别与结构化解析；若模型只输出纯文字，会由同一模型再解析一次为 JSON。
 3. 查看课表网格与清单，下载 JSON / CSV / ICS / Markdown，或选择某一周点「导入该周任务」（按周次过滤，重复导入自动跳过）。
 

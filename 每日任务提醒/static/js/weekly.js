@@ -1,6 +1,6 @@
 // ---------- 独立页：每周循环任务 ----------
 async function renderWeekly(p){
-  await loadRecurring(); await loadTasks();
+  await Promise.all([loadRecurring(),loadTasks()]);
   let date=p.get('date')||today();
   $('#view').innerHTML='<div class="card" id="cardWeekly">'+
     '<div class="hd">每周循环任务</div>'+

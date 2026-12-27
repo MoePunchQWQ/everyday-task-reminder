@@ -1,6 +1,6 @@
 // ---------- 独立页：长期任务 ----------
 async function renderLongTerm(p){
-  await loadTasks(); await loadRecurring(); await loadSettings(); await loadLog();
+  await Promise.all([loadTasks(),loadRecurring(),loadSettings(),loadLog()]);
   $('#view').innerHTML='<div class="card" id="cardLong">'+
     '<div class="hd">长期任务</div>'+
     '<div class="bd">'+

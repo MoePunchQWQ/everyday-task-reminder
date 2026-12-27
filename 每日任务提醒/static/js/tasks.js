@@ -1,6 +1,6 @@
 // ---------- 页面一：提醒 ----------
 async function renderReminder(p){
-  await loadTasks(); await loadSettings();
+  await Promise.all([loadTasks(),loadSettings()]);
   const date=p.get('date')||today();
   const title=p.get('title')||('今日任务 · '+date);
   const prompt=p.get('prompt')||'';
@@ -22,7 +22,7 @@ async function renderReminder(p){
 
 // ---------- 页面二：任务管理（当日任务；每周循环 / 长期任务 / 定时闹钟各自独立成页） ----------
 async function renderTasks(p){
-  await loadTasks(); await loadSettings();
+  await Promise.all([loadTasks(),loadSettings()]);
   const date=p.get('date')||today();
   $('#view').innerHTML='<div class="card">'+
     '<div class="hd">任务管理</div>'+

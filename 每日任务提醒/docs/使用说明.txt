@@ -4,7 +4,13 @@
 【2026-12-27 整理：其他贡献者更新汇总】
   - HTML 版拆分为 8 个独立页面：提醒 / 任务管理 / 每周循环 / 长期任务 / 定时闹钟 / AI 识别 / 任务日志 / 设置；
     顶部快捷栏可在设置页自定义显示项；除设置页外，每页右上角都有「使用指引」。
-  - 任务文字改为 5 档重要度同色系深浅配色，可选预设色系或自定义基色；新增亮/暗双版纸纹背景。
+  - 任务文字改为 5 档重要度同色系深浅配色，可选预设色系或自定义基色；新增亮/暗双版纸纹背景，
+    设置页「外观与背景」可切换主题（跟随系统 / 浅色 / 深色）与是否显示纸纹。
+  - 根目录入口合并为唯一的 Launcher.cmd（启动器）：可一键打开网页版（自动在后台启动本地服务并等待就绪）、
+    任务管理、演示提醒、今日提醒预览、重新运行首次设置；run-hidden.vbs 移入 src\，旧 .cmd/.vbs 入口已移除。
+  - 网页首屏优化：index.html 内联主题偏好与加载骨架，脚本并行加载数据，静态资源启用 ETag 304 缓存。
+  - WinForms 窗口与 HTML 统一：标签顺序对齐；设置对话框增加 任务文字颜色 / 网页外观 / 网页快捷栏；
+    桌面端与网页端共用同一配色算法；课表标签页新增「模型配置」（可保存并测试连接）。
   - 修复任务丢失与元数据被抹除、规则保存覆盖、闹钟调度与状态持久化、时间解析、HTML 设置页无法打开等问题；
     本地服务 API 增加同源校验与会话令牌，桌面端与 HTML 端自动刷新。
   - 目录清理：移除重复上传的 everyday-task-reminder-main/ 旧快照与 测试闹钟触发.exe。
@@ -12,17 +18,19 @@
 【2026-12-21 更新：AI 课表截图识别 + src/static 分层重构】
   一、目录重新分层 + 用户数据外置（可整体分发；旧布局数据首次运行自动迁移到用户目录）
       每日任务提醒/（只含程序/文档/启动器，可直接压缩分发，不含 API Key 与个人数据）
-        *.cmd / *.vbs        双击入口（内容已改为调用 src\*.ps1；run-hidden.vbs 自动解析 src\）
+        Launcher.cmd         唯一双击入口：启动启动器（src\launcher.ps1）
         src/                 PowerShell 脚本与共享库
-          common.ps1           路径约定、用户数据目录/旧数据迁移、JSON 读写、设置读写
+          launcher.ps1         启动器菜单：网页版 / 任务管理 / 演示 / 首次设置 / 状态
+          run-hidden.vbs       通用隐藏启动器（根目录 Launcher 与快捷方式/自启调用）
+          common.ps1           路径约定、用户数据目录/旧数据迁移、JSON 读写、设置读写、5 档配色计算、启动辅助
           ai-client.ps1        OpenAI 兼容 Chat/Vision 客户端（TLS1.2、超时、错误提取、JSON 模式降级）
           schedule-lib.ps1     课表识别库：配置脱敏、默认 DeepSeek V4.1 Flash 单视觉模型解析、规范化、格式化、导出、导入任务
           ai-schedule.ps1      课表识别命令行工具
           desktop-reminder.ps1 / task-manager.ps1 / html-server.ps1 / demo.ps1 / setup-*.ps1
           recurring-lib.ps1 / ai-lib.ps1 / 创建桌面快捷方式.ps1 / button-check常驻检查脚本.ps1
         static/              前端（由 html-server 提供 / 与 /static/*）
-          index.html           页面骨架
-          css/                 app.css（含深色模式、纸纹背景、课表网格、配置卡片）与 paper-texture*.png
+          index.html           页面骨架（含首屏骨架与主题预加载脚本）
+          css/                 app.css（data-theme 深浅主题、纸纹开关、课表网格、配置卡片）与 paper-texture*.png
           js/                  core.js / tasks.js / weekly.js / longterm.js / alarms.js / settings.js / ai.js / log.js / guide.js / app.js
         data/                仅兼容旧版：首次运行迁移到 %USERPROFILE%\taskreminder\ 后自动删除
         docs/                使用说明.txt、产品说明-详细版.md

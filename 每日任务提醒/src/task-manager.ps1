@@ -298,29 +298,25 @@ $script:ThemeLine      = [System.Drawing.Color]::FromArgb(214, 214, 214)
 $script:ThemeText      = [System.Drawing.Color]::FromArgb(44, 44, 42)
 $script:ThemeMuted     = [System.Drawing.Color]::FromArgb(95, 94, 90)
 $script:ThemeHeaderBg  = [System.Drawing.Color]::FromArgb(250, 251, 252)
-# 重要度文字色（沿用主题色变量，禁止在业务代码中硬编码颜色）
-# 五档重要度同色系、按深浅递减（浅色界面单独适配的红褐色阶）：由深到浅依次对应
+# 重要度文字色：从 settings.json 的 importancePalette.base 派生 5 档颜色（与 HTML 前端 impRamp 同一算法）
 # 紧急重要 → 紧急不重要 → 不紧急重要 → 一般 → 不紧急不重要
-$script:ImpShades = @(
-  [System.Drawing.Color]::FromArgb(143, 51, 30),
-  [System.Drawing.Color]::FromArgb(163, 68, 46),
-  [System.Drawing.Color]::FromArgb(178, 84, 64),
-  [System.Drawing.Color]::FromArgb(170, 98, 82),
-  [System.Drawing.Color]::FromArgb(183, 145, 137)
-)
 function Get-ImportanceColor($label, [bool]$enabled) {
   if (-not $enabled) { return $script:ThemeText }
   $name = [string]$label
-  if ($name -eq '紧急重要') { return $script:ImpShades[0] }
-  if ($name -eq '紧急不重要') { return $script:ImpShades[1] }
-  if ($name -eq '不紧急重要') { return $script:ImpShades[2] }
-  if ($name -eq '一般') { return $script:ImpShades[3] }
-  if ($name -eq '不紧急不重要') { return $script:ImpShades[4] }
-  # 未知标签按权重兜底
-  $c = Get-ImportanceCoefficient $name
-  if ($c -ge 1) { return $script:ImpShades[0] }
-  if ($c -le 0.25) { return $script:ImpShades[4] }
-  return $script:ImpShades[3]
+  $idx = -1
+  if ($name -eq '紧急重要') { $idx = 0 }
+  elseif ($name -eq '紧急不重要') { $idx = 1 }
+  elseif ($name -eq '不紧急重要') { $idx = 2 }
+  elseif ($name -eq '一般') { $idx = 3 }
+  elseif ($name -eq '不紧急不重要') { $idx = 4 }
+  if ($idx -lt 0) {
+    $c = Get-ImportanceCoefficient $name
+    if ($c -ge 1) { $idx = 0 } elseif ($c -le 0.25) { $idx = 4 } else { $idx = 3 }
+  }
+  $colors = @(Get-CurrentImportanceColors)
+  if ($idx -ge $colors.Count) { return $script:ThemeText }
+  $col = $colors[$idx]
+  return [System.Drawing.Color]::FromArgb([int]$col.R, [int]$col.G, [int]$col.B)
 }
 
 $form = New-Object System.Windows.Forms.Form
@@ -541,7 +537,7 @@ $mainTabs.Dock = 'Fill'
 $mainTabs.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
 $form.Controls.Add($mainTabs)
 $mainTabs.BringToFront()
-$tabDaily = New-Object System.Windows.Forms.TabPage('每日任务')
+$tabDaily = New-Object System.Windows.Forms.TabPage('任务管理')
 $tabDaily.BackColor = [System.Drawing.Color]::White
 $tabDaily.AutoScroll = $true
 [void]$mainTabs.TabPages.Add($tabDaily)
@@ -565,7 +561,7 @@ $script:InitializeRuleTabs = {
   $tabs = $mainTabs
 
   # ==================== 每周循环 ====================
-  $tabWeekly = New-Object System.Windows.Forms.TabPage('每周循环任务')
+  $tabWeekly = New-Object System.Windows.Forms.TabPage('每周循环')
   [void]$tabs.TabPages.Add($tabWeekly)
   $script:tabWeekly = $tabWeekly
 
@@ -1101,13 +1097,21 @@ $script:InitializeRuleTabs = {
 
   $btnSchedChoose = New-Object System.Windows.Forms.Button
   $btnSchedChoose.Text = '选择课表截图并识别…'; $btnSchedChoose.Location = New-Object System.Drawing.Point(16, 40)
-  $btnSchedChoose.Size = New-Object System.Drawing.Size(160, 32)
+  $btnSchedChoose.Size = New-Object System.Drawing.Size(144, 32)
   Set-PrimaryButton $btnSchedChoose; $tabSched.Controls.Add($btnSchedChoose)
   $lblSchedImage = New-Object System.Windows.Forms.Label
-  $lblSchedImage.Text = '未选择图片'; $lblSchedImage.Location = New-Object System.Drawing.Point(186, 47)
-  $lblSchedImage.Size = New-Object System.Drawing.Size(210, 22); $lblSchedImage.AutoEllipsis = $true
+  $lblSchedImage.Text = '未选择图片'; $lblSchedImage.Location = New-Object System.Drawing.Point(164, 47)
+  $lblSchedImage.Size = New-Object System.Drawing.Size(150, 22); $lblSchedImage.AutoEllipsis = $true
   $lblSchedImage.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblSchedImage.ForeColor = $script:ThemeMuted
   $tabSched.Controls.Add($lblSchedImage)
+
+  $btnSchedConfig = New-Object System.Windows.Forms.Button
+  $btnSchedConfig.Text = '模型配置'; $btnSchedConfig.Location = New-Object System.Drawing.Point(322, 40)
+  $btnSchedConfig.Size = New-Object System.Drawing.Size(78, 32)
+  Set-SecondaryButton $btnSchedConfig; $tabSched.Controls.Add($btnSchedConfig)
+  $btnSchedConfig.Add_Click({
+    try { Open-AiConfigDialog } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '模型配置') }
+  })
 
   $lblSchedOcr = New-Object System.Windows.Forms.Label
   $lblSchedOcr.Text = '课表文字（可选：模型只输出文字时会自动二次解析；也可直接粘贴课表文字）：'
@@ -1143,6 +1147,7 @@ $script:InitializeRuleTabs = {
   $lblSchedStatus.Location = New-Object System.Drawing.Point(16, 316); $lblSchedStatus.Size = New-Object System.Drawing.Size(380, 60)
   $lblSchedStatus.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblSchedStatus.ForeColor = $script:ThemeMuted
   $tabSched.Controls.Add($lblSchedStatus)
+  $script:schedStatusLabel = $lblSchedStatus
 
   $lblSchedResult = New-Object System.Windows.Forms.Label
   $lblSchedResult.Text = '解析结果（格式化输出）'
@@ -1477,16 +1482,168 @@ $script:InitializeRuleTabs = {
 
 }
 
+function Set-DlgPaletteBase([string]$Base) {
+  $Base = ([string]$Base).Trim().ToUpper()
+  if ($Base -notmatch '^#[0-9A-F]{6}$') { $Base = '#DE7A63' }
+  $script:dlgPaletteBase = $Base
+  $cols = @(Get-ImportancePaletteColors $Base)
+  if ($script:dlgPaletteLabels) {
+    for ($i = 0; $i -lt $script:dlgPaletteLabels.Count -and $i -lt $cols.Count; $i++) {
+      $c = $cols[$i]
+      $script:dlgPaletteLabels[$i].ForeColor = [System.Drawing.Color]::FromArgb([int]$c.R, [int]$c.G, [int]$c.B)
+    }
+  }
+  $presetNames = @{
+    '#DE7A63' = '朱砂'; '#D9A84E' = '琥珀'; '#7DB98D' = '松绿'
+    '#7FA3D4' = '黛蓝'; '#B08CD4' = '藕紫'; '#6DBDB8' = '青瓷'
+  }
+  $isPreset = $presetNames.ContainsKey($Base)
+  if ($script:dlgPaletteButtons) {
+    foreach ($b in $script:dlgPaletteButtons) {
+      $tag = [string]$b.Tag
+      $active = if ($tag -eq 'custom') { -not $isPreset } else { $tag -ieq $Base }
+      if ($active) {
+        $b.BackColor = $script:ThemeBlueBg
+        $b.ForeColor = $script:ThemeBlue
+        $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(133, 183, 235)
+        $b.FlatAppearance.BorderSize = 2
+      } else {
+        $b.BackColor = [System.Drawing.Color]::White
+        $b.ForeColor = [System.Drawing.Color]::FromArgb(68, 68, 68)
+        $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(205, 205, 205)
+        $b.FlatAppearance.BorderSize = 1
+      }
+    }
+  }
+  if ($script:dlgPaletteInfo) {
+    $nm = if ($isPreset) { $presetNames[$Base] } else { '自定义' }
+    $script:dlgPaletteInfo.Text = "当前色系：$nm（基色 $Base）—— 5 档深浅与网页版保持同步"
+  }
+}
+
+function Open-AiConfigDialog {
+  $dlg = New-Object System.Windows.Forms.Form
+  $dlg.Text = '课表识别模型配置'
+  $dlg.StartPosition = 'CenterParent'
+  $dlg.Size = New-Object System.Drawing.Size(620, 540)
+  $dlg.FormBorderStyle = 'FixedDialog'
+  $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false
+  $dlg.BackColor = [System.Drawing.Color]::FromArgb(250, 250, 250)
+  $font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
+  $pub = Get-AiConfigPublic
+  $vis = $pub.vision
+  $addLbl = {
+    param([string]$text, [int]$y)
+    $l = New-Object System.Windows.Forms.Label
+    $l.Text = $text; $l.Location = New-Object System.Drawing.Point(24, $y); $l.AutoSize = $true; $l.Font = $font
+    $dlg.Controls.Add($l)
+  }
+  $addBox = {
+    param([string]$value, [int]$y, [bool]$password = $false)
+    $t = New-Object System.Windows.Forms.TextBox
+    $t.Location = New-Object System.Drawing.Point(24, $y); $t.Size = New-Object System.Drawing.Size(552, 28)
+    $t.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
+    $t.Text = $value
+    if ($password) { $t.UseSystemPasswordChar = $true }
+    $dlg.Controls.Add($t)
+    return $t
+  }
+  & $addLbl '接口地址 Base URL（DeepSeek API / OpenAI 兼容）' 16
+  $txtBase = & $addBox ([string]$vis.baseUrl) 40
+  & $addLbl '模型名称' 80
+  $txtModel = & $addBox ([string]$vis.model) 104
+  & $addLbl 'API Key（已配置时留空保持不变）' 144
+  $txtKey = & $addBox '' 168 $true
+  $keyHintText = if ($vis.hasKey) { "已配置（$($vis.apiKeyMasked)，来源：$($vis.keySource)）；留空不会覆盖现有 Key" } elseif ($vis.isLocal) { '本地接口可留空（服务需要鉴权时再填写）' } else { "未配置 Key；也可改用环境变量 $($vis.apiKeyEnv)" }
+  $lblKeyHint = New-Object System.Windows.Forms.Label
+  $lblKeyHint.Text = $keyHintText; $lblKeyHint.Location = New-Object System.Drawing.Point(24, 200); $lblKeyHint.Size = New-Object System.Drawing.Size(552, 20)
+  $lblKeyHint.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8); $lblKeyHint.ForeColor = $script:ThemeMuted
+  $dlg.Controls.Add($lblKeyHint)
+  & $addLbl '环境变量名（可选，apiKey 留空时读取）' 228
+  $txtEnv = & $addBox ([string]$vis.apiKeyEnv) 252
+  & $addLbl '学期第 1 周周一（可选，yyyy-MM-dd）' 292
+  $txtTerm = & $addBox ([string]$pub.schedule.termStartDate) 316
+  $lblPath = New-Object System.Windows.Forms.Label
+  $lblPath.Text = "配置文件：$($pub.configPath)`r`n识别模型仅使用这一个视觉模型；测试连接会用一张带字小图实际调用模型。"
+  $lblPath.Location = New-Object System.Drawing.Point(24, 356); $lblPath.Size = New-Object System.Drawing.Size(552, 40)
+  $lblPath.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8); $lblPath.ForeColor = $script:ThemeMuted
+  $dlg.Controls.Add($lblPath)
+
+  $lblRes = New-Object System.Windows.Forms.Label
+  $lblRes.Text = ''; $lblRes.Location = New-Object System.Drawing.Point(24, 444); $lblRes.Size = New-Object System.Drawing.Size(552, 44)
+  $lblRes.Font = $font
+  $dlg.Controls.Add($lblRes)
+
+  $btnSave = New-Object System.Windows.Forms.Button
+  $btnSave.Text = '保存配置'; $btnSave.Location = New-Object System.Drawing.Point(24, 404); $btnSave.Size = New-Object System.Drawing.Size(110, 32)
+  Set-SaveButton $btnSave; $dlg.Controls.Add($btnSave)
+  $btnTest = New-Object System.Windows.Forms.Button
+  $btnTest.Text = '测试连接'; $btnTest.Location = New-Object System.Drawing.Point(144, 404); $btnTest.Size = New-Object System.Drawing.Size(100, 32)
+  Set-SecondaryButton $btnTest; $dlg.Controls.Add($btnTest)
+  $btnClose = New-Object System.Windows.Forms.Button
+  $btnClose.Text = '关闭'; $btnClose.Location = New-Object System.Drawing.Point(476, 404); $btnClose.Size = New-Object System.Drawing.Size(100, 32)
+  Set-SecondaryButton $btnClose; $dlg.Controls.Add($btnClose)
+  $btnClose.Add_Click({ $dlg.Close() })
+
+  $buildVision = {
+    $v = [ordered]@{ baseUrl = $txtBase.Text.Trim(); model = $txtModel.Text.Trim(); apiKeyEnv = $txtEnv.Text.Trim() }
+    $k = $txtKey.Text.Trim()
+    if ($k -and $k -notmatch '[•*]') { $v.apiKey = $k }
+    return [pscustomobject]$v
+  }
+
+  $btnSave.Add_Click({
+    try {
+      $payload = [pscustomobject]@{
+        vision = (& $buildVision)
+        schedule = [pscustomobject]@{ termStartDate = $txtTerm.Text.Trim() }
+      }
+      $newPub = Save-AiConfigFromPayload $payload
+      $v = $newPub.vision
+      $lblRes.ForeColor = [System.Drawing.Color]::FromArgb(27, 94, 32)
+      $lblRes.Text = "配置已保存：$($v.model) @ $($v.baseUrl)"
+      if ($script:schedStatusLabel) {
+        $script:schedStatusLabel.Text = "已更新识别模型配置：$($v.model)（$($v.baseUrl)）。可点击「选择课表截图并识别…」开始识别。"
+      }
+    } catch {
+      $lblRes.ForeColor = [System.Drawing.Color]::FromArgb(163, 43, 31)
+      $lblRes.Text = '保存失败：' + $_.Exception.Message
+    }
+  })
+  $btnTest.Add_Click({
+    try {
+      $btnTest.Enabled = $false
+      $lblRes.ForeColor = $script:ThemeMuted
+      $lblRes.Text = '正在测试连接，请稍候…'
+      $dlg.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+      [System.Windows.Forms.Application]::DoEvents()
+      $ov = [pscustomobject]@{ vision = (& $buildVision) }
+      $res = Test-AiEngines -Overrides $ov
+      $lblRes.ForeColor = if ($res.ok) { [System.Drawing.Color]::FromArgb(27, 94, 32) } else { [System.Drawing.Color]::FromArgb(163, 43, 31) }
+      $lblRes.Text = [string]$res.message
+    } catch {
+      $lblRes.ForeColor = [System.Drawing.Color]::FromArgb(163, 43, 31)
+      $lblRes.Text = '测试失败：' + $_.Exception.Message
+    } finally {
+      $btnTest.Enabled = $true
+      $dlg.Cursor = [System.Windows.Forms.Cursors]::Default
+    }
+  })
+  [void]$dlg.ShowDialog()
+}
+
 function Open-SettingsDialog {
   $dlg = New-Object System.Windows.Forms.Form
   $dlg.Text = '设置'
   $dlg.StartPosition = 'CenterParent'
-  $dlg.Size = New-Object System.Drawing.Size(760, 600)
+  $dlg.Size = New-Object System.Drawing.Size(820, 700)
+  $dlg.FormBorderStyle = 'FixedDialog'
   $dlg.MinimizeBox = $false; $dlg.MaximizeBox = $false
 
   $tabs = New-Object System.Windows.Forms.TabControl
   $tabs.Location = New-Object System.Drawing.Point(12, 12)
-  $tabs.Size = New-Object System.Drawing.Size(720, 510)
+  $tabs.Size = New-Object System.Drawing.Size(760, 570)
+  $tabs.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
   $dlg.Controls.Add($tabs)
   $tabPopup = New-Object System.Windows.Forms.TabPage('提醒与弹窗')
   [void]$tabs.TabPages.Add($tabPopup)
@@ -1552,14 +1709,164 @@ function Open-SettingsDialog {
   $lblReminderHint.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
   $grpReminder.Controls.Add($lblReminderHint)
 
+  # ==================== 任务文字颜色（与 HTML 同一套色系 + 5 档深浅） ====================
+  $tabColor = New-Object System.Windows.Forms.TabPage('任务文字颜色')
+  [void]$tabs.TabPages.Add($tabColor)
+  $lblPalTip = New-Object System.Windows.Forms.Label
+  $lblPalTip.Text = '选择色系基色：同一色系自动分 5 档深浅（越重要越浓、越次要越淡），保存后网页版与桌面端同步生效。'
+  $lblPalTip.Location = New-Object System.Drawing.Point(20, 16); $lblPalTip.AutoSize = $true
+  $lblPalTip.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblPalTip.ForeColor = $script:ThemeMuted
+  $tabColor.Controls.Add($lblPalTip)
+
+  $flowPal = New-Object System.Windows.Forms.FlowLayoutPanel
+  $flowPal.Location = New-Object System.Drawing.Point(20, 44); $flowPal.Size = New-Object System.Drawing.Size(716, 88)
+  $tabColor.Controls.Add($flowPal)
+  $script:dlgPaletteButtons = New-Object System.Collections.ArrayList
+  $script:dlgPaletteLabels = New-Object System.Collections.ArrayList
+  $script:dlgPaletteInfo = $null
+  $presetMap = [ordered]@{ '朱砂' = '#DE7A63'; '琥珀' = '#D9A84E'; '松绿' = '#7DB98D'; '黛蓝' = '#7FA3D4'; '藕紫' = '#B08CD4'; '青瓷' = '#6DBDB8' }
+  foreach ($pname in $presetMap.Keys) {
+    $pb = New-Object System.Windows.Forms.Button
+    $pb.Text = '● ' + $pname
+    $pb.Tag = $presetMap[$pname]
+    $pb.Size = New-Object System.Drawing.Size(100, 34)
+    $pb.Margin = New-Object System.Windows.Forms.Padding(0, 0, 8, 6)
+    $pb.FlatStyle = 'Flat'; $pb.BackColor = [System.Drawing.Color]::White
+    $pb.ForeColor = [System.Drawing.Color]::FromArgb(68, 68, 68)
+    $pb.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
+    $pb.Add_Click({ param($s, $e) Set-DlgPaletteBase ([string]$s.Tag) })
+    [void]$flowPal.Controls.Add($pb)
+    [void]$script:dlgPaletteButtons.Add($pb)
+  }
+  $btnCustomPal = New-Object System.Windows.Forms.Button
+  $btnCustomPal.Text = '自定义…'; $btnCustomPal.Tag = 'custom'
+  $btnCustomPal.Size = New-Object System.Drawing.Size(100, 34)
+  $btnCustomPal.Margin = New-Object System.Windows.Forms.Padding(0, 0, 8, 6)
+  $btnCustomPal.FlatStyle = 'Flat'; $btnCustomPal.BackColor = [System.Drawing.Color]::White
+  $btnCustomPal.ForeColor = [System.Drawing.Color]::FromArgb(68, 68, 68)
+  $btnCustomPal.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
+  $btnCustomPal.Add_Click({
+    $cd = New-Object System.Windows.Forms.ColorDialog
+    $cd.FullOpen = $true
+    try { $cd.Color = [System.Drawing.ColorTranslator]::FromHtml($script:dlgPaletteBase) } catch { }
+    if ($cd.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+      Set-DlgPaletteBase ('#{0:X2}{1:X2}{2:X2}' -f $cd.Color.R, $cd.Color.G, $cd.Color.B)
+    }
+  })
+  [void]$flowPal.Controls.Add($btnCustomPal)
+  [void]$script:dlgPaletteButtons.Add($btnCustomPal)
+
+  $lblPalInfo = New-Object System.Windows.Forms.Label
+  $lblPalInfo.Location = New-Object System.Drawing.Point(20, 140); $lblPalInfo.AutoSize = $true
+  $lblPalInfo.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9, [System.Drawing.FontStyle]::Bold)
+  $lblPalInfo.ForeColor = $script:ThemeText
+  $tabColor.Controls.Add($lblPalInfo)
+  $script:dlgPaletteInfo = $lblPalInfo
+
+  $pnlPreview = New-Object System.Windows.Forms.Panel
+  $pnlPreview.Location = New-Object System.Drawing.Point(20, 172); $pnlPreview.Size = New-Object System.Drawing.Size(716, 210)
+  $pnlPreview.BorderStyle = 'FixedSingle'; $pnlPreview.BackColor = [System.Drawing.Color]::White
+  $tabColor.Controls.Add($pnlPreview)
+  $samples = @(
+    @{ label = '紧急重要';     text = '赶在截止前提交课程报告' },
+    @{ label = '紧急不重要';   text = '回复群里的临时通知' },
+    @{ label = '不紧急重要';   text = '整理课堂笔记并完成课后练习' },
+    @{ label = '一般';         text = '取快递、整理桌面' },
+    @{ label = '不紧急不重要'; text = '刷刷资讯、整理收藏夹' }
+  )
+  $py = 16
+  foreach ($sp in $samples) {
+    $pl = New-Object System.Windows.Forms.Label
+    $pl.Text = "$($sp.label)：$($sp.text)  [$($sp.label)]"
+    $pl.Location = New-Object System.Drawing.Point(20, $py); $pl.AutoSize = $true
+    $pl.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 11)
+    $pnlPreview.Controls.Add($pl)
+    [void]$script:dlgPaletteLabels.Add($pl)
+    $py += 36
+  }
+
+  $btnPalReset = New-Object System.Windows.Forms.Button
+  $btnPalReset.Text = '恢复默认色系'; $btnPalReset.Location = New-Object System.Drawing.Point(20, 398); $btnPalReset.Size = New-Object System.Drawing.Size(120, 32)
+  Set-SecondaryButton $btnPalReset; $tabColor.Controls.Add($btnPalReset)
+  $btnPalReset.Add_Click({ Set-DlgPaletteBase '#DE7A63' })
+  $lblPalNote = New-Object System.Windows.Forms.Label
+  $lblPalNote.Text = '说明：五档颜色由基色自动派生，分别对应 紧急重要 → 紧急不重要 → 不紧急重要 → 一般 → 不紧急不重要；关闭「任务重要度标色」后统一使用默认文字色。'
+  $lblPalNote.Location = New-Object System.Drawing.Point(20, 444); $lblPalNote.Size = New-Object System.Drawing.Size(716, 44)
+  $lblPalNote.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblPalNote.ForeColor = $script:ThemeMuted
+  $tabColor.Controls.Add($lblPalNote)
+  Set-DlgPaletteBase ([string]$cur.importancePalette.base)
+
+  # ==================== 网页外观（主题 / 纸纹，与 HTML 设置页共享） ====================
+  $tabAppearance = New-Object System.Windows.Forms.TabPage('网页外观')
+  [void]$tabs.TabPages.Add($tabAppearance)
+  $grpTheme = New-Object System.Windows.Forms.GroupBox
+  $grpTheme.Text = '界面主题（HTML 网页版）'
+  $grpTheme.Location = New-Object System.Drawing.Point(20, 20); $grpTheme.Size = New-Object System.Drawing.Size(716, 140)
+  $grpTheme.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
+  $tabAppearance.Controls.Add($grpTheme)
+  $rbThemeAuto = New-Object System.Windows.Forms.RadioButton
+  $rbThemeAuto.Text = '跟随系统（推荐）'; $rbThemeAuto.Location = New-Object System.Drawing.Point(24, 34); $rbThemeAuto.AutoSize = $true
+  $rbThemeAuto.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10); $rbThemeAuto.Checked = ($cur.theme -eq 'auto'); $grpTheme.Controls.Add($rbThemeAuto)
+  $rbThemeLight = New-Object System.Windows.Forms.RadioButton
+  $rbThemeLight.Text = '浅色'; $rbThemeLight.Location = New-Object System.Drawing.Point(24, 72); $rbThemeLight.AutoSize = $true
+  $rbThemeLight.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10); $rbThemeLight.Checked = ($cur.theme -eq 'light'); $grpTheme.Controls.Add($rbThemeLight)
+  $rbThemeDark = New-Object System.Windows.Forms.RadioButton
+  $rbThemeDark.Text = '深色'; $rbThemeDark.Location = New-Object System.Drawing.Point(24, 106); $rbThemeDark.AutoSize = $true
+  $rbThemeDark.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10); $rbThemeDark.Checked = ($cur.theme -eq 'dark'); $grpTheme.Controls.Add($rbThemeDark)
+  $lblThemeHint = New-Object System.Windows.Forms.Label
+  $lblThemeHint.Text = '与 HTML 设置页的「外观与背景」是同一份设置，任一端修改后另一端同步生效。'
+  $lblThemeHint.Location = New-Object System.Drawing.Point(220, 44); $lblThemeHint.AutoSize = $true
+  $lblThemeHint.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblThemeHint.ForeColor = $script:ThemeMuted
+  $grpTheme.Controls.Add($lblThemeHint)
+
+  $grpPaper = New-Object System.Windows.Forms.GroupBox
+  $grpPaper.Text = '背景'
+  $grpPaper.Location = New-Object System.Drawing.Point(20, 176); $grpPaper.Size = New-Object System.Drawing.Size(716, 100)
+  $grpPaper.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
+  $tabAppearance.Controls.Add($grpPaper)
+  $chkPaper = New-Object System.Windows.Forms.CheckBox
+  $chkPaper.Text = '显示纸纹背景（关闭后使用纯色背景）'; $chkPaper.Location = New-Object System.Drawing.Point(24, 34); $chkPaper.AutoSize = $true
+  $chkPaper.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10); $chkPaper.Checked = [bool]$cur.paperTexture; $grpPaper.Controls.Add($chkPaper)
+  $lblPaperHint = New-Object System.Windows.Forms.Label
+  $lblPaperHint.Text = '关闭纸纹后仍跟随所选深浅色主题；桌面窗口本身保持浅色界面。'
+  $lblPaperHint.Location = New-Object System.Drawing.Point(24, 64); $lblPaperHint.AutoSize = $true
+  $lblPaperHint.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblPaperHint.ForeColor = $script:ThemeMuted
+  $grpPaper.Controls.Add($lblPaperHint)
+
+  # ==================== 网页快捷栏显示（navItems，与 HTML 设置页共享） ====================
+  $tabNav = New-Object System.Windows.Forms.TabPage('网页快捷栏')
+  [void]$tabs.TabPages.Add($tabNav)
+  $lblNavTip = New-Object System.Windows.Forms.Label
+  $lblNavTip.Text = '勾选要在 HTML 顶部导航栏显示的页面；「设置」始终保留。被隐藏的页面仍可从设置页「全部功能目录」进入。'
+  $lblNavTip.Location = New-Object System.Drawing.Point(24, 20); $lblNavTip.AutoSize = $true
+  $lblNavTip.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9); $lblNavTip.ForeColor = $script:ThemeMuted
+  $tabNav.Controls.Add($lblNavTip)
+  $script:dlgNavChecks = @{}
+  $navDefs = @(
+    @{ key='reminder'; label='提醒' }, @{ key='tasks'; label='任务管理' }, @{ key='weekly'; label='每周循环' },
+    @{ key='longterm'; label='长期任务' }, @{ key='alarms'; label='定时闹钟' }, @{ key='ai'; label='AI 识别' },
+    @{ key='log'; label='任务日志' }, @{ key='settings'; label='设置（始终显示）' }
+  )
+  $ny = 58
+  foreach ($nd in $navDefs) {
+    $cb = New-Object System.Windows.Forms.CheckBox
+    $cb.Text = $nd.label; $cb.Location = New-Object System.Drawing.Point(30, $ny); $cb.AutoSize = $true
+    $cb.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10)
+    $cb.Checked = (@($cur.navItems) -contains $nd.key)
+    if ($nd.key -eq 'settings') { $cb.Checked = $true; $cb.Enabled = $false }
+    $tabNav.Controls.Add($cb)
+    $script:dlgNavChecks[$nd.key] = $cb
+    $ny += 32
+  }
+
   $btnOk = New-Object System.Windows.Forms.Button
-  $btnOk.Text = '保存设置'; $btnOk.Location = New-Object System.Drawing.Point(260, 536)
+  $btnOk.Text = '保存设置'; $btnOk.Location = New-Object System.Drawing.Point(280, 596)
   $btnOk.Size = New-Object System.Drawing.Size(150, 38)
   $btnOk.DialogResult = 'OK'
   Set-SaveButton $btnOk
   $dlg.Controls.Add($btnOk)
   $btnCancel = New-Object System.Windows.Forms.Button
-  $btnCancel.Text = '取消'; $btnCancel.Location = New-Object System.Drawing.Point(422, 539)
+  $btnCancel.Text = '取消'; $btnCancel.Location = New-Object System.Drawing.Point(442, 599)
   $btnCancel.Size = New-Object System.Drawing.Size(80, 32)
   $btnCancel.DialogResult = 'Cancel'
   $dlg.Controls.Add($btnCancel)
@@ -1573,8 +1880,19 @@ function Open-SettingsDialog {
   $out.colorByImportance = [bool]$chkColor.Checked
   $out.reminderEnabled = [bool]$chkReminder.Checked
   $out.displayMode = if ($rbHtml.Checked) { 'html' } else { 'popup' }
+  $palBase = ([string]$script:dlgPaletteBase).Trim().ToUpper()
+  if ($palBase -notmatch '^#[0-9A-F]{6}$') { $palBase = '#DE7A63' }
+  $out.importancePalette = [pscustomobject]@{ base = $palBase; family = (Resolve-ImpPaletteFamily $palBase) }
+  $out.theme = if ($rbThemeLight.Checked) { 'light' } elseif ($rbThemeDark.Checked) { 'dark' } else { 'auto' }
+  $out.paperTexture = [bool]$chkPaper.Checked
+  $nav = @()
+  foreach ($k in @('reminder','tasks','weekly','longterm','alarms','ai','log','settings')) {
+    if ($script:dlgNavChecks.ContainsKey($k) -and $script:dlgNavChecks[$k].Checked) { $nav += $k }
+  }
+  if ($nav -notcontains 'settings') { $nav += 'settings' }
+  $out.navItems = @($nav)
   Set-Settings $out
-  # 立即刷新任务列表文字颜色，无需重开窗口
+  # 立即刷新任务列表文字颜色（桌面端与网页端共用配色），无需重开窗口
   Load-Day
   Show-Toast '设置已保存'
 }
@@ -1886,6 +2204,16 @@ $form.Add_Shown({
 
 # 将循环/长期/AI/闹钟标签页合并进主窗口（一次性构建）
 try { . $script:InitializeRuleTabs } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '错误') }
+
+# 标签页顺序与 HTML 顶部导航对齐：任务管理 → 每周循环 → 长期任务 → 定时闹钟 → AI 文段解析 → 课表截图识别
+try {
+  if ($tabDaily -and $tabWeekly -and $tabLong -and $tabAlarm -and $tabAi -and $tabSched) {
+    $orderedTabs = @($tabDaily, $tabWeekly, $tabLong, $tabAlarm, $tabAi, $tabSched)
+    $mainTabs.TabPages.Clear()
+    foreach ($tp in $orderedTabs) { [void]$mainTabs.TabPages.Add($tp) }
+    $mainTabs.SelectedTab = $tabDaily
+  }
+} catch { }
 
 # 由提醒浮窗的「设置 / 任务日志」按钮经隐藏启动器直达对应窗口
 if ($OpenSettings) {

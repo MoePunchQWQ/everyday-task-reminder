@@ -1,9 +1,30 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light" data-paper="on">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>每日任务提醒</title>
+<script>
+// 首屏前立刻应用上次的主题与纸纹偏好（避免先闪白再变深 / 等待脚本才出现 UI）
+(function(){
+  var theme='auto',paper=true;
+  try{
+    var raw=localStorage.getItem('taskreminder.appearance.v1');
+    if(raw){var c=JSON.parse(raw);if(c&&(c.theme==='auto'||c.theme==='light'||c.theme==='dark'))theme=c.theme;if(c&&c.paperTexture===false)paper=false;}
+  }catch(e){}
+  var dark=theme==='dark'||(theme==='auto'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme',dark?'dark':'light');
+  document.documentElement.setAttribute('data-paper',paper?'on':'off');
+})();
+</script>
+<style>
+html{background:#F3F1EC;color-scheme:light}
+html[data-theme="dark"]{background:#1E1D1B;color-scheme:dark}
+body{margin:0;font-family:'Microsoft YaHei UI','Microsoft YaHei',sans-serif}
+.boot-loading{max-width:920px;margin:20px auto;padding:18px 16px;color:#78736A;font-size:13px}
+html[data-theme="dark"] .boot-loading{color:#A9A297}
+</style>
 <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
@@ -21,7 +42,7 @@
   </nav>
   <button type="button" id="btnPageGuide" class="guide-btn" title="查看当前页面的使用指引">使用指引</button>
 </header>
-<main id="view"></main>
+<main id="view"><div class="boot-loading" id="bootLoading">正在加载…</div></main>
 
 <!-- 每页使用指引：点击右上角「使用指引」弹出 -->
 <div id="pageGuideMask" hidden>
@@ -32,7 +53,7 @@
   </div>
 </div>
 
-<!-- 前端按职责拆分：core 基础/API → 各页面模块 → 演示引擎 → 路由入口 -->
+<!-- 前端按职责拆分：core 基础/API → 各页面模块 → 使用指引 → 路由入口 -->
 <script src="/static/js/core.js"></script>
 <script src="/static/js/tasks.js"></script>
 <script src="/static/js/weekly.js"></script>

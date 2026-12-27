@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 $Root    = $script:AppRoot
 $Script  = Join-Path $PSScriptRoot 'desktop-reminder.ps1'
-$Launcher= Join-Path $Root 'start-reminder.vbs'
+$Launcher= Join-Path $PSScriptRoot 'run-hidden.vbs'
 $Startup = [Environment]::GetFolderPath('Startup')
 $LnkPath = Join-Path $Startup 'DesktopReminder.lnk'
 
@@ -17,9 +17,9 @@ if ($Check) {
     $t0 = [Text.Encoding]::Unicode.GetString($bytes)
     $t1 = [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)
     Write-Host "  指向 wscript.exe：$($t0.Contains('wscript.exe') -or $t1.Contains('wscript.exe'))"
-    # 精简版已删除，启动项直接指向原版启动器 start-reminder.vbs
-    $hasLauncher = ($t0.Contains('start-reminder.vbs') -or $t1.Contains('start-reminder.vbs'))
-    Write-Host "  参数含启动器：$hasLauncher"
+    # 启动项统一指向 src\run-hidden.vbs，再转调 desktop-reminder.ps1
+    $hasLauncher = ($t0.Contains('run-hidden.vbs') -or $t1.Contains('run-hidden.vbs')) -and ($t0.Contains('desktop-reminder.ps1') -or $t1.Contains('desktop-reminder.ps1'))
+    Write-Host "  参数含启动器与提醒脚本：$hasLauncher"
     Write-Host "  直连原版（无转发器）：$(-not ($t0.Contains('remade') -or $t1.Contains('remade')))"
   }
   Write-Host "启动器 VBS 存在：$(Test-Path -LiteralPath $Launcher)"
@@ -50,7 +50,7 @@ if (-not (Test-Path $Launcher)) { throw "找不到启动器：$Launcher" }
 
 $Lnk = $Ws.CreateShortcut($LnkPath)
 $Lnk.TargetPath       = "$env:SystemRoot\System32\wscript.exe"
-$Lnk.Arguments        = '"' + $Launcher + '"'
+$Lnk.Arguments        = '"' + $Launcher + '" desktop-reminder.ps1'
 $Lnk.WorkingDirectory = $Root
 $Lnk.Description      = '桌面任务提醒（开机自启动）'
 $Lnk.IconLocation     = "$env:SystemRoot\System32\shell32.dll,16769"

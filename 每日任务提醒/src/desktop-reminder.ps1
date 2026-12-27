@@ -42,8 +42,7 @@ function Start-HiddenScript {
 }
 
 function Test-HtmlServer([int]$port) {
-  $c = New-Object System.Net.Sockets.TcpClient
-  try { $c.Connect('127.0.0.1', $port); return $true } catch { return $false } finally { $c.Dispose() }
+  return (Test-LocalPort $port 150)
 }
 
 if (-not ('DesktopReminder.NoActivateForm' -as [type])) {
@@ -61,30 +60,27 @@ namespace DesktopReminder {
 # 设置读写统一使用 common.ps1 的 Get-Settings / Set-Settings，
 # 避免本脚本自定义副本漏字段（如 navItems 快捷栏）在闹钟触发回写时被覆盖丢失。
 
-# 重要度文字色（统一在此定义，业务处不硬编码）
-# 五档重要度同色系、按深浅递减（浅色弹窗单独适配的红褐色阶）：由深到浅依次对应
-# 紧急重要 → 紧急不重要 → 不紧急重要 → 一般 → 不紧急不重要
-$script:ImpShades = @(
-  [System.Drawing.Color]::FromArgb(143, 51, 30),
-  [System.Drawing.Color]::FromArgb(163, 68, 46),
-  [System.Drawing.Color]::FromArgb(178, 84, 64),
-  [System.Drawing.Color]::FromArgb(170, 98, 82),
-  [System.Drawing.Color]::FromArgb(183, 145, 137)
-)
+# 重要度文字色：与 HTML 共用同一色系基色（settings.json 的 importancePalette.base），
+# 5 档深浅由 common.ps1 的 Get-ImportancePaletteColors 计算（与前端 impRamp 同一算法）。
+# 紧急重要 → 紧急不重要 → 不紧急重要 → 一般 → 不紧急不重要。
 function Get-PopupImportanceColor($label, [bool]$enabled) {
   $default = [System.Drawing.Color]::FromArgb(44, 44, 42)
   if (-not $enabled) { return $default }
   $name = [string]$label
-  if ($name -eq '紧急重要') { return $script:ImpShades[0] }
-  if ($name -eq '紧急不重要') { return $script:ImpShades[1] }
-  if ($name -eq '不紧急重要') { return $script:ImpShades[2] }
-  if ($name -eq '一般') { return $script:ImpShades[3] }
-  if ($name -eq '不紧急不重要') { return $script:ImpShades[4] }
-  # 未知标签按权重兜底
-  $c = Get-ImportanceCoefficient $name
-  if ($c -ge 1) { return $script:ImpShades[0] }
-  if ($c -le 0.25) { return $script:ImpShades[4] }
-  return $script:ImpShades[3]
+  $idx = -1
+  if ($name -eq '紧急重要') { $idx = 0 }
+  elseif ($name -eq '紧急不重要') { $idx = 1 }
+  elseif ($name -eq '不紧急重要') { $idx = 2 }
+  elseif ($name -eq '一般') { $idx = 3 }
+  elseif ($name -eq '不紧急不重要') { $idx = 4 }
+  if ($idx -lt 0) {
+    $c = Get-ImportanceCoefficient $name
+    if ($c -ge 1) { $idx = 0 } elseif ($c -le 0.25) { $idx = 4 } else { $idx = 3 }
+  }
+  $colors = @(Get-CurrentImportanceColors)
+  if ($idx -ge $colors.Count) { return $default }
+  $col = $colors[$idx]
+  return [System.Drawing.Color]::FromArgb([int]$col.R, [int]$col.G, [int]$col.B)
 }
 
 function Get-State {
@@ -387,14 +383,9 @@ function Show-HtmlReminder {
   $dateArg = if ($TargetDate) { $TargetDate } else { (Get-Date).ToString('yyyy-MM-dd') }
   $ok = $true
   try {
-    if (-not (Test-HtmlServer $HtmlPort)) {
-      # 经 ProcessStartInfo 隐藏启动服务（同跳转修复）；服务空闲后自动退出，不残留控制台
-      Start-HiddenScript -ScriptName 'html-server.ps1' -ExtraArgs ('-Port ' + $HtmlPort)
+    # 统一走公共辅助：已运行直接复用；未运行则隐藏启动并等端口就绪后立刻打开浏览器
+    if (-not (Start-HtmlServiceIfNeeded -Port $HtmlPort -TimeoutMs 8000)) {
       $ok = $false
-      for ($i = 0; $i -lt 30; $i++) {
-        Start-Sleep -Milliseconds 300
-        if (Test-HtmlServer $HtmlPort) { $ok = $true; break }
-      }
     }
     if ($ok) {
       $hash = '#/reminder?date=' + [uri]::EscapeDataString($dateArg) + '&title=' + [uri]::EscapeDataString($Title)
