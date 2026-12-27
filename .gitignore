@@ -1,2 +1,6 @@
 # WorkBuddy 开发记忆与临时文件（不随项目上传）
 .workbuddy/
+
+# 临时测试可执行文件与重复上传的压缩包目录
+*.exe
+everyday-task-reminder-main/

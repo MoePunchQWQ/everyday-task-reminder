@@ -1,6 +1,14 @@
 ﻿桌面任务提醒 · 使用说明
 =========================
 
+【2026-12-27 整理：其他贡献者更新汇总】
+  - HTML 版拆分为 8 个独立页面：提醒 / 任务管理 / 每周循环 / 长期任务 / 定时闹钟 / AI 识别 / 任务日志 / 设置；
+    顶部快捷栏可在设置页自定义显示项；除设置页外，每页右上角都有「使用指引」。
+  - 任务文字改为 5 档重要度同色系深浅配色，可选预设色系或自定义基色；新增亮/暗双版纸纹背景。
+  - 修复任务丢失与元数据被抹除、规则保存覆盖、闹钟调度与状态持久化、时间解析、HTML 设置页无法打开等问题；
+    本地服务 API 增加同源校验与会话令牌，桌面端与 HTML 端自动刷新。
+  - 目录清理：移除重复上传的 everyday-task-reminder-main/ 旧快照与 测试闹钟触发.exe。
+
 【2026-12-21 更新：AI 课表截图识别 + src/static 分层重构】
   一、目录重新分层 + 用户数据外置（可整体分发；旧布局数据首次运行自动迁移到用户目录）
       每日任务提醒/（只含程序/文档/启动器，可直接压缩分发，不含 API Key 与个人数据）
@@ -14,8 +22,8 @@
           recurring-lib.ps1 / ai-lib.ps1 / 创建桌面快捷方式.ps1 / button-check常驻检查脚本.ps1
         static/              前端（由 html-server 提供 / 与 /static/*）
           index.html           页面骨架
-          css/app.css          全部样式（含深色模式、课表网格、配置卡片）
-          js/core.js / tasks.js / settings.js / ai.js / log.js / guide.js / app.js
+          css/                 app.css（含深色模式、纸纹背景、课表网格、配置卡片）与 paper-texture*.png
+          js/                  core.js / tasks.js / weekly.js / longterm.js / alarms.js / settings.js / ai.js / log.js / guide.js / app.js
         data/                仅兼容旧版：首次运行迁移到 %USERPROFILE%\taskreminder\ 后自动删除
         docs/                使用说明.txt、产品说明-详细版.md
       用户数据目录：%USERPROFILE%\taskreminder\（如 C:\Users\<用户>\taskreminder\，可用环境变量 TASKREMINDER_HOME 覆盖）

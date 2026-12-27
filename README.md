@@ -6,14 +6,15 @@
 
 ## 核心能力
 
-- **双提醒形态**：默认 HTML 页面（5 个页面互跳），可切 WinForms 浮窗；失败自动回退。
+- **双提醒形态**：默认 HTML 单页应用（8 个独立页面：提醒 / 任务管理 / 每周循环 / 长期任务 / 定时闹钟 / AI 识别 / 任务日志 / 设置，顶部快捷栏可自定义显示项），可切 WinForms 浮窗；失败自动回退。
 - **任务管理**：按日期增删改、完成勾选、全天标记、重要度着色、一键完成/取消、清空归档。
 - **每周循环**：按星期提前排好本周剩余任务，自动创建、幂等去重。
 - **长期排期**：按各日期的忙碌程度分配到最空闲日期，生成全天任务。
 - **AI 课表截图识别**：上传 / 拖拽 / 粘贴课表截图 → 默认由 **DeepSeek API + DeepSeek V4.1 Flash（`deepseek-flash`）** 直接识别并解析为结构化课表 → 周课表网格 + 课程清单展示，自动保存并支持 **JSON / CSV / ICS 日历 / Markdown** 导出、**一键导入所选自然周任务**。模型只输出文字时会用同一模型自动二次解析为 JSON。
 - **AI 文段解析**：本地规则提取摘要 / 关键词 / 日期 / 时间并创建任务，关键词可绑定重要度（不联网）。
-- **定时闹钟**：倒计时 + 每日定时，位于任务管理页末尾。
+- **定时闹钟**：倒计时 + 每日定时，HTML 版为独立页面（`#/alarms`），桌面版位于任务管理合并窗口末页。
 - **开机自启**：启动项 + 隐藏脚本，无计划任务、无黑框、无需管理员。
+- **使用指引**：除设置页外，HTML 各页面右上角均提供「使用指引」，点击查看当前页功能说明。
 
 ## 目录结构
 
@@ -29,8 +30,8 @@
 │   ├─ recurring-lib.ps1 / ai-lib.ps1 / demo.ps1 / setup-*.ps1
 ├─ static/                前端页面
 │   ├─ index.html
-│   ├─ css/app.css
-│   └─ js/  core / tasks / settings / ai / log / guide / app
+│   ├─ css/  app.css、纸纹背景 paper-texture.png / paper-texture-dark.png
+│   └─ js/  core / tasks / weekly / longterm / alarms / settings / ai / log / guide / app
 └─ docs/                  使用说明.txt、产品说明-详细版.md
 ```
 
@@ -84,7 +85,7 @@ powershell -ExecutionPolicy Bypass -File src\ai-schedule.ps1 -CheckConfig
 |---|---|
 | 判断自启是否正常 | `src\setup-autostart.ps1 -Check` |
 | 立即看今日任务 | 桌面「早间提醒」快捷方式 |
-| 配置闹钟/循环/长期任务 | 任务管理页 →「每周循环」合并窗口（桌面）或页面内卡片（HTML） |
+| 配置闹钟/循环/长期任务 | HTML 顶部快捷栏对应独立页（`#/weekly` / `#/longterm` / `#/alarms`）；桌面版为任务管理合并窗口对应标签页 |
 | 暂停提醒 | 在 `%USERPROFILE%\taskreminder\` 新建空文件 `stop.flag` |
 | 弹窗版回归检查 | `src\button-check常驻检查脚本.ps1` |
 
